@@ -3,6 +3,7 @@
  * Handles file drag-drop, loading, type detection, etc.
  */
 import * as THREE from 'three';
+import { inspectMesh } from '../inspection/MeshStatistics.js';
 import { ModelLoaderFactory } from '../loaders/ModelLoaderFactory.js';
 import { readFileContent, getFileFromEntry, getFileTypeFromExtension, getFileDisplayType } from '../utils/FileUtils.js';
 
@@ -272,9 +273,7 @@ export class FileHandler {
     }
 
     /**
-     * Pick the model to open when a folder contains multiple MJCF files.
-     * Prefer the robot model over scene wrappers, helper objects and specialised
-     * variants (ball, backlash, rollers, etc.).
+     * Prefer the Xense workcell, then robot models over MJCF scene wrappers.
      */
     selectInitialModel(loadableFiles) {
         if (!loadableFiles || loadableFiles.length === 0) return null;
@@ -286,6 +285,7 @@ export class FileHandler {
         const robots = models.filter(fileInfo => !/(^|[_-])scene([_.-]|$)/i.test(basename(fileInfo)));
         if (robots.length) models = robots;
         const exactPreference = [
+            'forward-01-flexiv-rizon4s-taccap.urdf',
             'robot_allcollisions.xml',
             'robot.xml',
             'robot_walk.xml'
@@ -535,11 +535,13 @@ export class FileHandler {
             });
 
             const simpleMeshModel = {
+                meshStatistics: inspectMesh(meshObject),
                 name: fileName,
                 rootLink: 'mesh_root',
                 links: new Map([
                     ['mesh_root', {
                         name: 'mesh_root',
+                        userData: {},
                         threeObject: meshObject,
                         visuals: [{
                             threeObject: meshObject,

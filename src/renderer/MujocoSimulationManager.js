@@ -12,6 +12,7 @@ import { VisualizationManager } from './VisualizationManager.js';
 import { MJCFAdapter } from '../adapters/MJCFAdapter.js';
 import { cleanFilePath, resolveFileFromMap } from '../utils/FileUtils.js';
 import { getMujocoRuntime } from '../utils/MujocoRuntime.js';
+import { scaleDisplayHelper } from '../utils/HelperDisplayScale.js';
 
 export class MujocoSimulationManager {
     constructor(sceneManager) {
@@ -797,6 +798,7 @@ export class MujocoSimulationManager {
             const axesGroup = CoordinateAxesManager.createAxesGeometry(0.1);
             axesGroup.userData.isVisualization = true;
             axesGroup.userData.type = 'axes';
+            scaleDisplayHelper(axesGroup, this.sceneManager.helperDisplayScale);
             axesGroup.visible = showAxes;
             axesGroup.raycast = () => {};
 
@@ -814,6 +816,7 @@ export class MujocoSimulationManager {
                 const comMarker = InertialVisualization.createCOMGeometry(0.02);
                 comMarker.userData.isVisualization = true;
                 comMarker.userData.type = 'com';
+                scaleDisplayHelper(comMarker, this.sceneManager.helperDisplayScale);
                 comMarker.visible = showCOM;
                 this.getPosition(model.body_ipos, b, comMarker.position);
                 this.bodies[b].add(comMarker);
@@ -884,6 +887,7 @@ export class MujocoSimulationManager {
                     const jointAxis = CoordinateAxesManager.createJointArrowGeometry(axis);
                     jointAxis.userData.isVisualization = true;
                     jointAxis.userData.type = 'jointAxis';
+                    scaleDisplayHelper(jointAxis, this.sceneManager.helperDisplayScale);
                     jointAxis.visible = showJointAxes;
                     jointAxis.raycast = () => {};
 
@@ -1100,6 +1104,7 @@ export class MujocoSimulationManager {
      * Start simulation
      */
     startSimulation() {
+        this.sceneManager.isolationManager.exit();
         this.params.paused = false;
         this.isSimulating = true;
 

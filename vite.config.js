@@ -40,6 +40,15 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     versionPlugin(),
+    {
+      name: 'usd-third-party-notices',
+      generateBundle() {
+        for (const name of ['LICENSE', 'THIRD_PARTY_LICENSES']) {
+          this.emitFile({ type: 'asset', fileName: 'licenses/huggingface-usd/' + name,
+            source: readFileSync(new URL('./node_modules/@huggingface/usd-web-viewer/' + name, import.meta.url)) });
+        }
+      }
+    },
     // USD iframe headers plugin
     {
       name: 'configure-usd-iframe-headers',
@@ -110,6 +119,8 @@ export default defineConfig(({ command }) => ({
         chunkFileNames: 'assets/js/[name]-[hash].js',
         entryFileNames: 'assets/js/[name]-[hash].js',
         assetFileNames: (assetInfo) => {
+          // wasm-bindgen's worker and the main module reference the same binary.
+          if (assetInfo.name === 'usd_wasm_bg.wasm') return 'assets/[name]-[hash][extname]';
           const info = assetInfo.name.split('.');
           const ext = info[info.length - 1];
           if (/\.(mp4|webm|ogg|mp3|wav|flac|aac)(\?.*)?$/i.test(assetInfo.name)) {
@@ -145,7 +156,7 @@ export default defineConfig(({ command }) => ({
     chunkSizeWarningLimit: 1000
   },
   optimizeDeps: {
-    exclude: ['urdf-loader'],
+    exclude: ['urdf-loader', '@huggingface/usd-web-viewer'],
     force: true
   },
   esbuild: {

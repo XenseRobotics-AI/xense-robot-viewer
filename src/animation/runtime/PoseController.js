@@ -34,7 +34,7 @@ export class PoseController {
     getPose() {
         const pose = {};
         this.model?.joints?.forEach((joint, name) => {
-            if (joint.type !== 'fixed') {
+            if (joint.type !== 'fixed' && !joint.readOnly) {
                 pose[name] = joint.currentValue ?? 0;
             }
         });
@@ -52,7 +52,7 @@ export class PoseController {
         } = options;
 
         const joint = this.model?.joints?.get(jointName);
-        if (!joint || joint.type === 'fixed' || !Number.isFinite(value)) {
+        if (!joint || joint.type === 'fixed' || joint.readOnly || !Number.isFinite(value)) {
             return null;
         }
 
@@ -64,7 +64,7 @@ export class PoseController {
             appliedValue = Math.max(lower, Math.min(upper, appliedValue));
         }
 
-        ModelLoaderFactory.setJointAngle(this.model, jointName, appliedValue, limitsAreIgnored);
+        appliedValue = ModelLoaderFactory.setJointAngle(this.model, jointName, appliedValue, limitsAreIgnored) ?? appliedValue;
         joint.currentValue = appliedValue;
 
         if (applyConstraints && this.sceneManager?.constraintManager) {

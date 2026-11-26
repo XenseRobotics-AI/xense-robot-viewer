@@ -13,7 +13,6 @@ import { ModelGraphView } from './views/ModelGraphView.js';
 import { FileTreeView } from './views/FileTreeView.js';
 import { CodeEditorManager } from './controllers/CodeEditorManager.js';
 import { MeasurementController } from './controllers/MeasurementController.js';
-import { USDViewerManager } from './renderer/USDViewerManager.js';
 import { MujocoSimulationManager } from './renderer/MujocoSimulationManager.js';
 import { i18n } from './utils/i18n.js';
 import { PoseController } from './animation/runtime/PoseController.js';
@@ -41,7 +40,6 @@ class App {
         this.fileTreeView = null;
         this.codeEditorManager = null;
         this.measurementController = null;
-        this.usdViewerManager = null;
         this.mujocoSimulationManager = null;
         this.poseController = null;
         this.animationWorkspace = null;
@@ -133,17 +131,9 @@ class App {
             this.poseController = new PoseController(this.sceneManager);
             this.sceneManager.setPoseController(this.poseController);
 
-            // Create USD viewer container (container only, WASM initialized on demand)
-            this.createUSDViewerContainer();
-
             // Initialize file handler
             this.fileHandler = new FileHandler();
             this.fileHandler.setupFileDrop();
-
-            // Set USD viewer lazy loading
-            this.fileHandler.setUSDViewerInitializer(async () => {
-                return await this.getUSDViewerManager();
-            });
 
             this.fileHandler.onFilesLoaded = (files) => {
                 if (this.fileTreeView) {
@@ -386,60 +376,7 @@ class App {
             this.currentMJCFModel = null;
         }
 
-        // Check if USD WASM model
-        if (model?.userData?.isUSDWASM) {
-            // Hide Three.js canvas, show USD viewer
-            const canvas = document.getElementById('canvas');
-            const usdContainer = document.getElementById('usd-viewer-container');
-            if (canvas && usdContainer) {
-                canvas.style.display = 'none';
-                usdContainer.style.display = 'block';
-            }
-
-            // Hide joint controls and graph (USD WASM models don't support these features)
-            const jointPanel = document.getElementById('joint-controls-panel');
-            const graphPanel = document.getElementById('graph-panel');
-            if (jointPanel) {
-                jointPanel.style.display = 'none';
-            }
-            if (graphPanel) {
-                graphPanel.style.display = 'none';
-            }
-
-            this.currentModel = model;
-            this.animationWorkspace?.setModel(null, file.name);
-            this.posePresets?.setModel(null, file, this.fileHandler.getFileMap());
-            this.modelInspector?.setModel(model, file, this.fileHandler.getFileMap(), false);
-            this.updateModelInfo(model, file);
-
-            // Hide snapshot if exists
-            const snapshot = document.getElementById('canvas-snapshot');
-            if (snapshot?.parentNode) {
-                snapshot.parentNode.removeChild(snapshot);
-            }
-
-            return;
-        }
-
-        // If regular model, ensure USD viewer is hidden
-        let canvas = document.getElementById('canvas');
-        const usdContainer = document.getElementById('usd-viewer-container');
-        if (canvas && usdContainer) {
-            canvas.style.display = 'block';
-            usdContainer.style.display = 'none';
-        }
-
-        // Clear USD viewer if running
-        if (this.usdViewerManager) {
-            this.usdViewerManager.clear();
-            this.usdViewerManager.hide();
-        }
-
-        // Restore joint controls and graph display
-        const jointPanel = document.getElementById('joint-controls-panel');
-        const graphPanel = document.getElementById('graph-panel');
-        if (jointPanel) jointPanel.style.display = '';
-        if (graphPanel) graphPanel.style.display = '';
+        let canvas;
 
         // Clear old model
         if (this.currentModel) {
@@ -623,7 +560,7 @@ class App {
         // Update model info
         this.updateModelInfo(model, file);
         this.modelInspector?.setModel(model, file, this.fileHandler.getFileMap(), isMesh);
-        await this.posePresets?.setModel(isMesh ? null : model, file, this.fileHandler.getFileMap());
+        await this.posePresets?.setModel(isMesh || model.usd ? null : model, file, this.fileHandler.getFileMap());
     }
 
     /**
@@ -771,7 +708,7 @@ class App {
         }
 
         if (model.joints) {
-            const controllableJoints = Array.from(model.joints.values()).filter(j => j.type !== 'fixed').length;
+            const controllableJoints = Array.from(model.joints.values()).filter(j => j.type !== 'fixed' && !j.readOnly).length;
             info += `Joints: ${model.joints.size} (${controllableJoints} controllable)<br>`;
         }
 
@@ -829,75 +766,6 @@ class App {
             // Mesh file, load as standalone model only, don't load into editor
             this.fileHandler.loadMeshAsModel(fileInfo.file, fileInfo.name);
         }
-    }
-
-    /**
-     * Create USD viewer container
-     */
-    createUSDViewerContainer() {
-        // Create USD viewer container in canvas container
-        const canvasContainer = document.getElementById('canvas-container');
-        if (!canvasContainer) {
-            return;
-        }
-
-        const usdContainer = document.createElement('div');
-        usdContainer.id = 'usd-viewer-container';
-        usdContainer.style.cssText = `
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            display: none;
-            z-index: 1;
-            pointer-events: none;
-        `;
-        canvasContainer.appendChild(usdContainer);
-    }
-
-    /**
-     * Get or create USD viewer manager (lazy loading)
-     */
-    async getUSDViewerManager() {
-        if (!this.usdViewerManager) {
-            const container = document.getElementById('usd-viewer-container');
-            if (!container) {
-                throw new Error('USD viewer container not found');
-            }
-
-            this.usdViewerManager = new USDViewerManager(container);
-            this.fileHandler.setUSDViewerManager(this.usdViewerManager);
-
-            // Listen for loading progress
-            this.usdViewerManager.on('USD_LOADING_START', (event) => {
-                const message = event.data?.message || 'Loading USD...';
-                const statusInfo = document.getElementById('status-info');
-                if (statusInfo) {
-                    statusInfo.textContent = message;
-                    statusInfo.className = 'info';
-                }
-            });
-
-            this.usdViewerManager.on('USD_LOADED', () => {
-                const statusInfo = document.getElementById('status-info');
-                if (statusInfo) {
-                    statusInfo.textContent = 'USD file loaded successfully';
-                    statusInfo.className = 'success';
-                }
-            });
-
-            this.usdViewerManager.on('USD_ERROR', (event) => {
-                const error = event.data?.error || 'Load failed';
-                const statusInfo = document.getElementById('status-info');
-                if (statusInfo) {
-                    statusInfo.textContent = `Load failed: ${error}`;
-                    statusInfo.className = 'error';
-                }
-            });
-        }
-
-        return this.usdViewerManager;
     }
 
     /**

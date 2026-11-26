@@ -30,6 +30,11 @@ export class JointControlsUI {
         const slider = Array.from(document.querySelectorAll('input[data-joint]'))
             .find((input) => input.dataset.joint === jointName);
         if (!slider) return;
+        if (this.poseController?.model?.usd) {
+            // A drag can move beyond the displayed range for unlimited joints.
+            if (value < Number(slider.min)) slider.min = value;
+            if (value > Number(slider.max)) slider.max = value;
+        }
         slider.value = value;
         const control = slider.closest('.joint-control');
         control?._updateDisplay?.();
@@ -177,7 +182,7 @@ export class JointControlsUI {
 
         let controllableJoints = 0;
         model.joints.forEach((joint) => {
-            if (joint.type !== 'fixed') {
+            if (joint.type !== 'fixed' && !joint.readOnly) {
                 controllableJoints++;
             }
         });
@@ -193,20 +198,21 @@ export class JointControlsUI {
         // Save initial joint values when model loads
         this.initialJointValues.clear();
         model.joints.forEach((joint, name) => {
-            if (joint.type !== 'fixed') {
+            if (joint.type !== 'fixed' && !joint.readOnly) {
                 const limits = joint.limits || {};
                 const lower = limits.lower !== undefined ? limits.lower : -Math.PI;
                 const upper = limits.upper !== undefined ? limits.upper : Math.PI;
                 const initialValue = joint.currentValue !== undefined ? joint.currentValue : (lower + upper) / 2;
-                this.initialJointValues.set(name, initialValue);
+                this.initialJointValues.set(name, joint.restValue ?? initialValue);
             }
         });
 
         model.joints.forEach((joint, name) => {
-            if (joint.type === 'fixed') return;
+            if (joint.type === 'fixed' || joint.readOnly) return;
             const control = this.createJointControl(joint, model);
             container.appendChild(control);
         });
+        if (model.usd && this.sceneManager?.ignoreLimits) this.updateAllSliderLimits(model, true);
     }
 
     /**
@@ -267,6 +273,7 @@ export class JointControlsUI {
         maxLabel.type = 'number';
         maxLabel.className = 'joint-limit-max editable-limit';
         maxLabel.step = '0.01';
+        minLabel.readOnly = maxLabel.readOnly = !!model.usd;
         maxLabel.title = window.i18n.t('clickToEditMax');
 
         // Predefine valueInput and valueUnit (for updateValueInput function)
@@ -599,7 +606,12 @@ export class JointControlsUI {
 
             const currentMin = parseFloat(slider.min);
             const currentMax = parseFloat(slider.max);
-            valueInRad = Math.max(currentMin, Math.min(currentMax, valueInRad));
+            if (model.usd && this.sceneManager.ignoreLimits) {
+                slider.min = Math.min(currentMin, valueInRad);
+                slider.max = Math.max(currentMax, valueInRad);
+            } else {
+                valueInRad = Math.max(currentMin, Math.min(currentMax, valueInRad));
+            }
 
             slider.value = valueInRad;
             if (this.poseController) {
@@ -634,6 +646,9 @@ export class JointControlsUI {
             valueUnit.textContent = this.getJointUnit(joint);
         };
 
+        if (model.usd) {
+            for (const field of header.querySelectorAll('input')) field.readOnly = true;
+        }
         return div;
     }
 
@@ -656,8 +671,20 @@ export class JointControlsUI {
     resetAllJoints(model) {
         if (!model || !model.joints) return;
 
+        if (model.usd) {
+            model.usd.reset();
+            for (const [name, joint] of model.joints) {
+                if (joint.readOnly) continue;
+                this.updateJointDisplay(name, joint.currentValue);
+                this.poseController?.commitJointValue(name, { source: 'reset' });
+            }
+            this.sceneManager.redraw();
+            this.sceneManager.onMeasurementUpdate?.();
+            return;
+        }
+
         model.joints.forEach((joint, name) => {
-            if (joint.type !== 'fixed') {
+            if (joint.type !== 'fixed' && !joint.readOnly) {
                 // Use saved initial value, if not saved use middle value
                 let initialValue = this.initialJointValues.get(name);
 
@@ -713,8 +740,8 @@ export class JointControlsUI {
 
             if (joint && joint.type !== 'fixed') {
                 if (ignoreLimits) {
-                    slider.min = -Math.PI * 2;
-                    slider.max = Math.PI * 2;
+                    slider.min = model.usd ? Math.min(-Math.PI * 2, joint.currentValue, joint.limits?.lower ?? 0) : -Math.PI * 2;
+                    slider.max = model.usd ? Math.max(Math.PI * 2, joint.currentValue, joint.limits?.upper ?? 0) : Math.PI * 2;
                     slider.step = 0.01;
                 } else {
                     const limits = joint.limits || {};
@@ -731,6 +758,7 @@ export class JointControlsUI {
                     slider.step = (slider.max - slider.min) / 1000;
                 }
 
+                if (model.usd) slider.value = joint.currentValue;
                 const control = slider.closest('.joint-control');
                 if (control && control._updateDisplay) {
                     control._updateDisplay();

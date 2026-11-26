@@ -14,7 +14,7 @@
 
 **Xense Robot Viewer** is maintained by [XenseRobotics-AI](https://github.com/XenseRobotics-AI) for further customization. It is a web-based 3D viewer for robot models and scenes. Built on top of [Three.js](https://threejs.org/), it provides an intuitive interface for visualizing, editing, and simulating robots directly in the browser without any installation required. This tool helps you visualize and analyze robot structures, joints, and physical properties.
 
-For part isolation, marker sizing, and recent-folder recovery instructions in Chinese, see the [中文操作说明](docs/usage.zh-CN.md).
+For instructions in Chinese on opening USD assets, posing joints, isolating parts, sizing markers, and reopening recent folders, see the [中文操作说明](docs/usage.zh-CN.md).
 
 **Upstream Live Demo** (This is the original project's deployment, not a deployment of this repository. All processing happens in your browser - your models never leave your device):
 
@@ -26,7 +26,7 @@ For part isolation, marker sizing, and recent-folder recovery instructions in Ch
   - **URDF**: Unified Robot Description Format
   - **Xacro**: ROS Xacro format with macro expansion and conditional logic support
   - **MJCF**: Mujoco XML format
-  - **USD**: Universal Scene Description (partial support)
+  - **USD**: USD, USDA, USDC and USDZ in the main viewport, with joint sliders and direct link dragging
 - **Robot Types**: Serial robot structures (parallel robots not currently supported)
 - **Visualization Tools**: Visual/collision geometry, inertia tensors, center of mass, coordinate frames, joint axes, shadows, ground grid visibility, coordinate system orientation; synchronized marker sizing from 10% to 100%, defaulting to 50%
 - **Interactive Controls**: Drag joints in real-time, adjust model poses, and isolate a part with Ctrl + click while keeping its inspection information locked
@@ -38,7 +38,7 @@ For part isolation, marker sizing, and recent-folder recovery instructions in Ch
 
 ## Getting Started
 
-This project uses **pnpm**, but you can also use **npm** or **yarn**.
+Use Node.js 20 or newer. This project uses **pnpm**, but you can also use **npm** or **yarn**.
 
 Clone the repository and install dependencies:
 
@@ -70,7 +70,15 @@ Run regression tests:
 pnpm test
 ```
 
-Tests cover model inspection, asset paths, pose presets, render scheduling, isolated selection, fixed-platform hover information, marker sizing, and recent-workspace recovery and storage.
+Tests cover model inspection, asset paths, USD joint limits and checksum manifests, pose presets, render scheduling, isolated selection, fixed-platform hover information, marker sizing, and recent-workspace recovery and storage.
+
+## Open and pose a USD robot
+
+Drop a self-contained `.usd`, `.usda`, `.usdc`, or `.usdz` file into the viewer. If the stage references other layers or textures, open the asset folder and select the entry file in the file tree so the loader can resolve relative paths.
+
+Drag a link in the viewport, or move its joint slider, to pose a revolute or prismatic joint and its descendants. **Limits** applies the ranges declared in the USD file. Switch it off to pose beyond those ranges and back on to bring the joints within bounds. **Reset** restores the file's initial pose.
+
+USD uses studio lighting and neutral tone mapping so white surfaces retain visible curvature and joint seams. The **Lighting** button adjusts the strength of environment reflections. **Physical properties** shows rigid-body mass, center of mass, and inertia when available. **View source** shows the selected body's USD prim path, loaded resources, and the entry file's SHA-256. Binary files open with a read-only summary in the editor, and **Download** saves the original bytes.
 
 ## Pose Shortcuts
 
@@ -110,7 +118,7 @@ The independent shortcut bar adds **Physical properties**, **View source**, **Me
 - **Mesh statistics**: supports whole URDFs, individual links, and standalone STL/OBJ/DAE meshes. URDF statistics separate visual and collision geometry, count repeated instances, exclude viewer helpers, and update while meshes load. Each link shows only its own geometry; links without loaded visual or collision geometry show zero with an explanation. Shows triangles, vertex buffer entries, and mesh instances. File size is displayed in decimal MB (1 MB = 1,000,000 bytes), with up to three fractional digits; URDF file size excludes mesh assets and appears only for the whole model. Counts are independent of visibility; vertices are not welded. STL has no intrinsic length unit.
 - **Model health report**: checks missing/invalid inertial data, principal moments and inertia inequalities, link/joint tree structure, joint axes and limits, mimic references, resource paths and mesh scales. Source checksum mismatches also appear in the report. Issues identify the affected link, joint or file; link issues can open its physical properties. Export the report as JSON or run the checks again after a pose change.
 
-Inspection runs locally in the browser and does not upload models or query upstream repositories. SHA-256 requires HTTPS or localhost. Source manifests declare provenance; matching hashes establish file identity, not independent trust in a manifest. The health report does not replace dynamics simulation, collision testing, or hardware validation. URDF and expanded Xacro are supported for physics and health checks; standalone meshes provide statistics and provenance.
+Inspection runs locally in the browser and does not upload models or query upstream repositories. SHA-256 requires HTTPS or localhost. Source manifests declare provenance; matching hashes establish file identity, not independent trust in a manifest. The health report does not replace dynamics simulation, collision testing, or hardware validation. Physical properties are available for URDF, expanded Xacro, and USD rigid bodies. The model health report supports URDF and expanded Xacro. Standalone meshes provide statistics and provenance.
 
 A source sidecar can record an imported file without changing its URDF:
 
@@ -162,7 +170,8 @@ Robot Viewer builds upon the excellent work of the open-source robotics communit
 - **[urdf-loader](https://github.com/gkjohnson/urdf-loaders)** - Robust URDF loading for Three.js
 - **[xacro-parser](https://github.com/gkjohnson/xacro-parser)** - ROS Xacro file format parser for Javascript
 - **[mujoco_wasm](https://github.com/zalo/mujoco_wasm)** - MuJoCo physics engine compiled to WebAssembly
-- **[usd-viewer](https://github.com/needle-tools/usd-viewer)** - OpenUSD viewer with rich USDStage support
+- The default USD loader and kinematic poser use Hugging Face’s MIT-licensed npm package `@huggingface/usd-web-viewer` (0.2.1), loaded on demand. The production build includes its license and third-party notices under `licenses/huggingface-usd/`. [Upstream source](https://github.com/huggingface/huggingface.js/tree/main/packages/usd-web-viewer)
+- The original standalone Hydra viewer is based on [Needle USD Viewer](https://github.com/needle-tools/usd-viewer).
 - **[mechaverse](https://github.com/jurmy24/mechaverse)** - Universal 3D viewer for robot models, providing valuable design inspiration
 
 Special thanks to all the maintainers and contributors of these projects for their foundational work.

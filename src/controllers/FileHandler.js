@@ -13,7 +13,7 @@ export class FileHandler {
         this.availableModels = [];
         this.currentModelFile = null;
         this.onModelLoaded = null; // Callback function
-        this.usdViewerManager = null; // USD viewer manager (lazy loaded)
+        this.usdLoad = null;
         this.loadRequestId = 0;
         this.sourceVersion = 0;
         this.workspaceId = null;
@@ -21,6 +21,7 @@ export class FileHandler {
     }
 
     beginSource({ workspaceId = null, preferredPath = '' } = {}) {
+        this.usdLoad?.abort();
         this.sourceVersion++;
         this.loadRequestId++;
         this.workspaceId = workspaceId;
@@ -46,6 +47,8 @@ export class FileHandler {
     }
 
     createLoadContext(file) {
+        this.usdLoad?.abort();
+        this.usdLoad = null;
         return {
             requestId: ++this.loadRequestId, sourceVersion: this.sourceVersion, selectedAt: Date.now(),
             workspaceId: [...this.fileMap.values()].includes(file) ? this.workspaceId : null,
@@ -55,26 +58,15 @@ export class FileHandler {
 
     async completeLoad(model, file, isMesh, context) {
         const current = () => context.requestId === this.loadRequestId && context.sourceVersion === this.sourceVersion;
-        if (!current()) return false;
+        if (!current()) {
+            model?.usd?.dispose();
+            return false;
+        }
         this.currentModelFile = file;
         await this.onModelLoaded?.(model, file, isMesh, null);
         if (!current()) return false;
         if (context.workspaceId && context.path) await this.onFileViewed?.(context);
         return true;
-    }
-
-    /**
-     * Set USD viewer manager
-     */
-    setUSDViewerManager(manager) {
-        this.usdViewerManager = manager;
-    }
-
-    /**
-     * Set USD viewer initializer callback (for lazy loading)
-     */
-    setUSDViewerInitializer(initializer) {
-        this.usdViewerInitializer = initializer;
     }
 
     /**
@@ -383,16 +375,7 @@ export class FileHandler {
             const isUSD = fileName.endsWith('.usd') || fileName.endsWith('.usda') ||
                          fileName.endsWith('.usdc') || fileName.endsWith('.usdz');
             if (isUSD) {
-                // Ensure USD viewer is initialized
-                if (!this.usdViewerManager && this.usdViewerInitializer) {
-                    try {
-                        await this.usdViewerInitializer();
-                    } catch (error) {
-                        console.error('USD viewer initialization failed:', error);
-                        return;
-                    }
-                }
-
+                this.usdLoad = new AbortController();
                 if (this.fileMap.size === 0) {
                     this.fileMap.set(file.name, file);
                 }
@@ -405,7 +388,7 @@ export class FileHandler {
                     fullPath,
                     sourceFiles,
                     file,
-                    { usdViewerManager: this.usdViewerManager }
+                    { signal: this.usdLoad?.signal }
                 );
 
                 const loaded = await this.completeLoad(model, file, false, context);
@@ -440,8 +423,7 @@ export class FileHandler {
                 content,
                 fullPath,  // Use full path instead of just file.name
                 sourceFiles,
-                file,
-                { usdViewerManager: this.usdViewerManager }
+                file
             );
 
             // Notify model loaded (pass null as snapshot, let main.js create it)
@@ -453,7 +435,10 @@ export class FileHandler {
             return loaded;
 
         } catch (error) {
+            if (context.requestId !== this.loadRequestId) return false;
             console.error('Failed to load file:', error);
+            const status = document.getElementById('status-info');
+            if (status) status.textContent = error.message;
 
             // If error message contains USDC related content
             if (error.message && (error.message.includes('USDC') || error.message.includes('binary format'))) {

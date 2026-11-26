@@ -38,7 +38,7 @@ export class VisualizationManager {
         // First pass: ensure all materials are properly set up (especially for DAE/STL files loaded asynchronously)
         // This ensures materials have original properties saved AND enhanced lighting applied
         model.threeObject.traverse((child) => {
-            if (child.isMesh && child.material) {
+            if (!model.usd && child.isMesh && child.material) {
                 const materials = Array.isArray(child.material) ? child.material : [child.material];
                 const processedMaterials = [];
 
@@ -201,7 +201,7 @@ export class VisualizationManager {
 
         // First pass: Process materials for visual meshes only (skip collision meshes)
         model.threeObject.traverse((child) => {
-            if (child.isMesh && child.material) {
+            if (!model.usd && child.isMesh && child.material) {
                 // Check if this is a collision mesh
                 let isInCollider = false;
                 let checkNode = child;
@@ -431,6 +431,11 @@ export class VisualizationManager {
      */
     toggleEnhancedLighting(enable) {
         this.showEnhancedLighting = enable;
+
+        if (this.sceneManager.currentModel?.usd) {
+            this.sceneManager.environmentManager.applyUsdLighting(this.sceneManager.renderer, enable);
+            return;
+        }
 
         // Process current model first (most comprehensive, covers all meshes including DAE files)
         // This is critical because DAE files may have nested Groups and material arrays

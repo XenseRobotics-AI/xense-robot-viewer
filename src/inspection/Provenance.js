@@ -57,6 +57,18 @@ export async function inspectProvenance(file, fileMap = new Map()) {
     }
     for (const entry of entries) {
         const name = entry.path.split('/').at(-1);
+        if (name.toLowerCase() === 'sha256sums.json') {
+            try {
+                const entries = await readJSON(entry.file);
+                for (const [filename, expected] of Object.entries(entries || {})) {
+                    const target = joinPath(directory(entry.path), filename);
+                    if (target === path && typeof expected === 'string' && hashPattern.test(expected)) {
+                        result.checksums.push({ path: entry.path, target, expected, relation: 'path', status: check(result.hash, expected) });
+                    }
+                }
+            } catch (error) { result.errors.push({ path: entry.path, message: error.message }); }
+            continue;
+        }
         if (!/^(SHA256SUMS|checksums\.sha256)$/i.test(name) && !/\.sha256$/i.test(name)) continue;
         try {
             for (const line of (await entry.file.text()).replace(/^\uFEFF/, '').split(/\r?\n/)) {

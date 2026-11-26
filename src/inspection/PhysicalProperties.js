@@ -39,7 +39,9 @@ export function inspectLinkPhysics(link, rootInverse = new Matrix4()) {
 
 export function inspectRobotPhysics(model) {
     model.threeObject?.updateWorldMatrix(true, true);
-    const inverse = model.threeObject ? model.threeObject.matrixWorld.clone().invert() : new Matrix4();
+    const usdRoot = model.usd?.roots.length === 1 ? model.links.get(model.rootLink)?.threeObject : null;
+    const frameObject = usdRoot || model.threeObject;
+    const inverse = frameObject ? frameObject.matrixWorld.clone().invert() : new Matrix4();
     const links = [...model.links.values()].map(link => inspectLinkPhysics(link, inverse));
     const mass = links.reduce((sum, link) => sum + (link.mass ?? 0), 0);
     const massComplete = links.every(link => link.mass !== null);
@@ -57,7 +59,7 @@ export function inspectRobotPhysics(model) {
             knownInertia[r][c] += link.rootInertia[r][c] + link.mass * ((r === c ? distanceSquared : 0) - d[r] * d[c]);
         }
     }
-    return { frame: model.rootLink, mass, com, inertia: inertiaComplete ? knownInertia : null, knownInertia, massComplete, comComplete, inertiaComplete, links };
+    return { frame: model.usd && !usdRoot ? null : model.rootLink, mass, com, inertia: inertiaComplete ? knownInertia : null, knownInertia, massComplete, comComplete, inertiaComplete, links };
 }
 
 export function principalMoments(tensor) {

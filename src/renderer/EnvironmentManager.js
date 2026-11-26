@@ -3,6 +3,7 @@
  * Includes lighting, ground plane, coordinate system, etc.
  */
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export class EnvironmentManager {
     constructor(scene) {
@@ -13,6 +14,7 @@ export class EnvironmentManager {
         this.referenceGrid = null;
         this.envMap = null;
         this.pmremGenerator = null;
+        this.usdStudioTarget = null;
     }
 
     /**
@@ -127,6 +129,34 @@ export class EnvironmentManager {
      */
     getEnvironmentMap() {
         return this.envMap;
+    }
+
+    // USD Preview Surface materials need directional reflections. A uniformly
+    // white environment fills even the shadowed faces of a white dielectric.
+    applyUsdLighting(renderer, enhanced) {
+        if (!this.usdStudioTarget) {
+            const room = new RoomEnvironment();
+            const generator = new THREE.PMREMGenerator(renderer);
+            try {
+                this.usdStudioTarget = generator.fromScene(room, 0.04);
+            } finally {
+                generator.dispose();
+                room.dispose();
+            }
+        }
+        this.scene.environment = this.usdStudioTarget.texture;
+        this.scene.environmentIntensity = enhanced ? 0.24 : 0.10;
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        renderer.toneMappingExposure = 0.84;
+    }
+
+    clearUsdLighting(renderer) {
+        this.scene.environment = this.envMap;
+        this.scene.environmentIntensity = 1;
+        renderer.toneMapping = THREE.NoToneMapping;
+        renderer.toneMappingExposure = 1;
+        this.usdStudioTarget?.dispose();
+        this.usdStudioTarget = null;
     }
 
     /**

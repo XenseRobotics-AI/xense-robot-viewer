@@ -87,7 +87,7 @@ export class InertialVisualization {
         }
 
         model.links.forEach((link, name) => {
-            if (!link.inertial) return;
+            if (!link.inertial || link.inertial.sourceValidity?.origin === false) return;
 
             const inertial = link.inertial;
 

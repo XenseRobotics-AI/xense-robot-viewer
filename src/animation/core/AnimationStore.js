@@ -165,7 +165,7 @@ export class AnimationStore {
         const jointNames = [];
         const jointDefinitions = {};
         model?.joints?.forEach((joint, jointName) => {
-            if (joint.type !== 'fixed') {
+            if (joint.type !== 'fixed' && !joint.readOnly) {
                 jointNames.push(jointName);
                 jointDefinitions[jointName] = {
                     lower: Number.isFinite(joint.limits?.lower) ? joint.limits.lower : -Math.PI,

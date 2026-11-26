@@ -1,406 +1,276 @@
-/**
- * USD Adapter
- * All USD formats use OpenUSD WASM loader (rendered in separate iframe)
- */
-import { UnifiedRobotModel, Link, Joint, JointLimits, VisualGeometry, CollisionGeometry, InertialProperties, GeometryType } from '../models/UnifiedRobotModel.js';
 import * as THREE from 'three';
+import { UnifiedRobotModel, Link, Joint, VisualGeometry } from '../models/UnifiedRobotModel.js';
+import { currentPath, uniqueFiles } from '../inspection/AssetPaths.js';
 
-export class USDAdapter {
-    /**
-     * Parse USD content and convert to unified model
-     * @param {string|ArrayBuffer} content - USD content
-     * @param {Map} fileMap - File map
-     * @param {File} file - Original file object
-     * @param {Object} options - Options
-     * @param {Object} options.usdViewerManager - USD viewer manager
-     * @returns {Promise<UnifiedRobotModel>}
-     */
-    static async parse(content, fileMap = null, file = null, options = {}) {
-        if (!options.usdViewerManager) {
-            throw new Error('USD viewer not initialized');
-        }
-
-        return await this.parseWithWASM(file, fileMap, options.usdViewerManager);
+function namesByPath(records) {
+    const counts = new Map();
+    for (const { path } of records) {
+        const name = path.split('/').pop();
+        counts.set(name, (counts.get(name) || 0) + 1);
     }
+    return new Map(records.map(({ path }) => {
+        const name = path.split('/').pop();
+        return [path, counts.get(name) === 1 ? name : path];
+    }));
+}
 
-    /**
-     * Load USD file using WASM (all formats)
-     * @param {File} file - USD file
-     * @param {Map} fileMap - File map
-     * @param {Object} usdViewerManager - USD viewer manager
-     * @returns {Promise<UnifiedRobotModel>}
-     */
-    static async parseWithWASM(file, fileMap = null, usdViewerManager) {
-        try {
-            if (fileMap && fileMap.size > 1) {
-                const filesMapObj = {};
-                for (const [path, f] of fileMap.entries()) {
-                    filesMapObj[path] = f;
-                }
-                // Find primary USD file (exclude files in .thumbs directory and Props directory)
-                let primaryPath = file.name;
-                for (const [path, f] of fileMap.entries()) {
-                    if (path.endsWith(file.name) &&
-                        !path.includes('/.thumbs/') &&
-                        !path.includes('/Props/')) {
-                        primaryPath = path;
-                        break;
-                    }
-                }
-                await usdViewerManager.loadFromFilesMap(filesMapObj, primaryPath);
-            } else {
-                await usdViewerManager.loadFromFile(file);
+function group(name, matrix) {
+    const object = new THREE.Group();
+    object.name = name;
+    object.matrixAutoUpdate = false;
+    object.matrix.copy(matrix);
+    matrix.decompose(object.position, object.quaternion, object.scale);
+    return object;
+}
+
+// USD body and joint frames are expressed in stage units. The robot model uses meters.
+function metricFrame(raw, meters) {
+    const matrix = new THREE.Matrix4().fromArray(raw);
+    matrix.elements[12] *= meters;
+    matrix.elements[13] *= meters;
+    matrix.elements[14] *= meters;
+    return matrix;
+}
+
+function inertial(body, meters) {
+    if (!body.mass && !body.centerOfMass && !body.diagonalInertia) return null;
+    const [w, x, y, z] = body.principalAxes || [1, 0, 0, 0];
+    const rotation = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(x, y, z, w), 'ZYX');
+    const [ixx, iyy, izz] = body.diagonalInertia || [];
+    return {
+        mass: body.mass?.value ?? null, origin: {
+            xyz: body.centerOfMass?.map(v => v * meters) ?? [0, 0, 0],
+            rpy: [rotation.x, rotation.y, rotation.z]
+        },
+        ixx, iyy, izz, ixy: 0, ixz: 0, iyz: 0,
+        sourceValidity: { origin: !!body.centerOfMass, inertia: !!body.diagonalInertia }
+    };
+}
+
+function bodyForPath(path, links) {
+    for (let key = path; key; key = key.slice(0, key.lastIndexOf('/'))) {
+        if (links.has(key)) return links.get(key);
+        if (key.lastIndexOf('/') <= 0) break;
+    }
+    return null;
+}
+
+// Each body owns its visible meshes for picking, highlighting and isolation. Instances
+// in the same body stay batched. Geometry/material data are shared with the HF result.
+function attachVisuals(result, stage, links, meters, batches) {
+    const scale = new THREE.Matrix4().makeScale(meters, meters, meters);
+    const retained = new Set();
+    for (const source of result.root.children) {
+        if (!source.isMesh) continue;
+        const geometry = source.geometry;
+        if (!retained.has(geometry)) {
+            // Three.Mesh.raycast reads these attributes after the first GPU upload.
+            for (const key of ['position', 'normal', 'uv', 'uv1']) {
+                geometry.getAttribute(key)?.onUpload(() => {});
             }
-
-            const model = new UnifiedRobotModel();
-            model.name = file.name.replace(/\.(usdz|usdc|usd|usda)$/i, '');
-            model.userData = model.userData || {};
-            model.userData.isUSDWASM = true;
-            model.userData.usdViewerManager = usdViewerManager;
-
-            return model;
-
-        } catch (error) {
-            console.error('USD loading failed:', error);
-            throw error;
+            retained.add(geometry);
         }
-    }
-
-    /**
-     * [Deprecated] Use Three.js USDZLoader
-     */
-    static async parseUSDZ_OLD(file, fileMap = null) {
-        // Dynamically import USDZLoader
-        const { USDZLoader } = await import('three/examples/jsm/loaders/USDZLoader.js');
-        const loader = new USDZLoader();
-
-        // Create Blob URL
-        const blobUrl = URL.createObjectURL(file);
-
-        try {
-            // Load USDZ file
-            const group = await new Promise((resolve, reject) => {
-                loader.load(
-                    blobUrl,
-                    (result) => {
-                        resolve(result);
-                    },
-                    undefined,
-                    (error) => {
-                        console.error('USDZ loading failed:', error);
-                        reject(error);
-                    }
-                );
-            });
-
-            URL.revokeObjectURL(blobUrl);
-
-            // Convert Three.js Group to UnifiedRobotModel
-            return this.convertThreeGroupToModel(group, file.name);
-
-        } catch (error) {
-            URL.revokeObjectURL(blobUrl);
-            throw error;
-        }
-    }
-
-    /**
-     * Convert Three.js Group to UnifiedRobotModel
-     */
-    static convertThreeGroupToModel(group, fileName) {
-        const model = new UnifiedRobotModel();
-        model.name = fileName.replace(/\.(usdz|usdc|usd|usda)$/i, '');
-        model.threeObject = group;
-
-        // Extract all meshes as links
-        let linkIndex = 0;
-        group.traverse((child) => {
-            if (child.isMesh || child.isGroup) {
-                const linkName = child.name || `link_${linkIndex++}`;
-                const link = new Link(linkName);
-                link.threeObject = child;
-
-                // If mesh, create visual geometry
-                if (child.isMesh) {
-                    const visual = new VisualGeometry();
-                    visual.name = child.name || linkName;
-                    visual.threeObject = child;
-
-                    // Try to extract geometry information
-                    if (child.geometry) {
-                        visual.geometry = this.extractGeometryInfo(child.geometry);
-                    }
-
-                    link.visuals.push(visual);
-                }
-
-                model.addLink(link);
-            }
+        const paths = source.isInstancedMesh ? source.userData.paths : [source.name];
+        const byBody = new Map();
+        paths.forEach((path, index) => {
+            const link = bodyForPath(path, links);
+            if (!byBody.has(link)) byBody.set(link, []);
+            byBody.get(link).push(index);
         });
-
-        return model;
-    }
-
-    /**
-     * Extract geometry information
-     */
-    static extractGeometryInfo(geometry) {
-        const geometryType = new GeometryType('mesh');
-
-        // Try to identify geometry type
-        if (geometry.type === 'BoxGeometry') {
-            geometryType.type = 'box';
-            geometryType.size = {
-                x: geometry.parameters?.width || 1,
-                y: geometry.parameters?.height || 1,
-                z: geometry.parameters?.depth || 1
-            };
-        } else if (geometry.type === 'SphereGeometry') {
-            geometryType.type = 'sphere';
-            geometryType.size = {
-                radius: geometry.parameters?.radius || 0.5
-            };
-        } else if (geometry.type === 'CylinderGeometry') {
-            geometryType.type = 'cylinder';
-            geometryType.size = {
-                radius: geometry.parameters?.radiusTop || 0.5,
-                height: geometry.parameters?.height || 1
-            };
-        }
-
-        return geometryType;
-    }
-
-    /**
-     * [Removed] Old parsing method
-     */
-    static parseASCIIUSD_DEPRECATED(content, fileMap = null) {
-        const model = new UnifiedRobotModel();
-        model.name = 'usd_model';
-
-        // Detect if valid USDA format
-        if (!content.includes('#usda') && !content.includes('def ')) {
-            console.warn('File may not be valid USD ASCII format');
-        }
-
-        // USD ASCII format parsing
-        // Example format:
-        // def Xform "base_link" {
-        //     def Mesh "visual" { ... }
-        //     def Cylinder "collision" { ... }
-        // }
-
-        // Simple USD parser (for basic use cases)
-        // Full implementation requires more complex parsing logic
-
-        const lines = content.split('\n');
-
-        let currentPrim = null;
-        let currentLink = null;
-        let stack = [];
-        let defMatchCount = 0;
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-
-            if (!line || line.startsWith('#')) continue;
-
-            // Match def definitions
-            const defMatch = line.match(/def\s+(\w+)\s+"([^"]+)"\s*\{/);
-            if (defMatch) {
-                defMatchCount++;
-                const type = defMatch[1];
-                const name = defMatch[2];
-
-                if (type === 'Xform' || type === 'Mesh' || type === 'Cube' || type === 'Sphere' || type === 'Cylinder') {
-                    // If Xform, might be link
-                    if (type === 'Xform' && !currentLink) {
-                        currentLink = new Link(name);
-                        model.addLink(currentLink);
-                        stack.push({ type: 'link', obj: currentLink });
-                    } else if (currentLink) {
-                        // Child geometry
-                        const visual = new VisualGeometry();
-                        visual.name = name;
-                        visual.geometry = this.parseUSDGeometry(type, lines, i);
-                        currentLink.visuals.push(visual);
-                        stack.push({ type: 'visual', obj: visual });
-                    }
-                }
-                continue;
+        for (const [link, indices] of byBody) {
+            const local = link ? link.rest.clone().invert().multiply(scale) : scale;
+            const mesh = indices.length === 1 ? new THREE.Mesh(geometry, source.material)
+                : new THREE.InstancedMesh(geometry, source.material, indices.length);
+            mesh.name = paths[indices[0]];
+            mesh.matrixAutoUpdate = false;
+            if (mesh.isInstancedMesh) {
+                mesh.userData.paths = indices.map(i => paths[i]);
+                batches.push(mesh);
             }
-
-            // Match attributes
-            if (currentLink && line.includes('=')) {
-                const attrMatch = line.match(/(\w+)\s*=\s*(.+)/);
-                if (attrMatch) {
-                    const attrName = attrMatch[1];
-                    const attrValue = attrMatch[2].trim();
-
-                    // Parse common attributes
-                    if (attrName === 'xformOp:translate') {
-                        const values = this.parseUSDArray(attrValue);
-                        if (values.length >= 3) {
-                            // Apply to current visual
-                            const visual = currentLink.visuals[currentLink.visuals.length - 1];
-                            if (visual) {
-                                visual.origin.xyz = values.slice(0, 3);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Match closing brace
-            if (line === '}') {
-                if (stack.length > 0) {
-                    const popped = stack.pop();
-                    if (popped.type === 'link') {
-                        currentLink = null;
-                    }
-                }
-            }
-        }
-
-        // Create Three.js objects
-        this.createThreeObject(model);
-
-        return model;
-    }
-
-    /**
-     * Parse USD geometry type
-     */
-    static parseUSDGeometry(type, lines, startIndex) {
-        const geometry = new GeometryType(type.toLowerCase());
-
-        // Find geometry attributes
-        for (let i = startIndex; i < Math.min(startIndex + 20, lines.length); i++) {
-            const line = lines[i].trim();
-            if (line === '}') break;
-
-            const attrMatch = line.match(/(\w+)\s*=\s*(.+)/);
-            if (attrMatch) {
-                const attrName = attrMatch[1];
-                const attrValue = attrMatch[2].trim();
-
-                switch (type) {
-                    case 'Cube':
-                        if (attrName === 'size') {
-                            const size = parseFloat(attrValue);
-                            geometry.size = { x: size, y: size, z: size };
-                        }
-                        break;
-                    case 'Sphere':
-                        if (attrName === 'radius') {
-                            geometry.size = { radius: parseFloat(attrValue) };
-                        }
-                        break;
-                    case 'Cylinder':
-                        if (attrName === 'radius') {
-                            const radius = parseFloat(attrValue);
-                            geometry.size = { radius, height: radius * 2 };
-                        }
-                        if (attrName === 'height') {
-                            if (!geometry.size) geometry.size = {};
-                            geometry.size.height = parseFloat(attrValue);
-                        }
-                        break;
-                }
-            }
-        }
-
-        return geometry;
-    }
-
-    /**
-     * Parse USD array format
-     */
-    static parseUSDArray(value) {
-        // Remove parentheses and spaces
-        value = value.replace(/[()]/g, '').trim();
-        return value.split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v));
-    }
-
-    /**
-     * Create Three.js objects
-     */
-    static createThreeObject(model) {
-        const group = new THREE.Group();
-        group.name = model.name;
-
-        model.links.forEach((link, name) => {
-            const linkGroup = new THREE.Group();
-            linkGroup.name = name;
-
-            link.visuals.forEach(visual => {
-                const mesh = this.createGeometryMesh(visual.geometry);
-                if (mesh) {
-                    mesh.position.set(...visual.origin.xyz);
-                    mesh.rotation.set(...visual.origin.rpy, 'ZYX');
-                    mesh.name = visual.name;
-                    linkGroup.add(mesh);
-                    visual.threeObject = mesh;
-                }
+            indices.forEach((index, i) => {
+                const matrix = source.isInstancedMesh ? new THREE.Matrix4() : source.matrix.clone();
+                if (source.isInstancedMesh) source.getMatrixAt(index, matrix);
+                matrix.premultiply(local);
+                if (mesh.isInstancedMesh) mesh.setMatrixAt(i, matrix);
+                else mesh.matrix.copy(matrix);
             });
-
-            link.threeObject = linkGroup;
-            group.add(linkGroup);
-        });
-
-        model.threeObject = group;
-    }
-
-    /**
-     * Create Three.js Mesh based on geometry type
-     */
-    static createGeometryMesh(geometry) {
-        let threeGeometry = null;
-
-        switch (geometry.type) {
-            case 'cube':
-                if (geometry.size) {
-                    const size = geometry.size.x || 0.1;
-                    threeGeometry = new THREE.BoxGeometry(size, size, size);
-                }
-                break;
-            case 'sphere':
-                if (geometry.size && geometry.size.radius) {
-                    threeGeometry = new THREE.SphereGeometry(geometry.size.radius, 32, 32);
-                }
-                break;
-            case 'cylinder':
-                if (geometry.size) {
-                    threeGeometry = new THREE.CylinderGeometry(
-                        geometry.size.radius || 0.1,
-                        geometry.size.radius || 0.1,
-                        geometry.size.height || 0.1,
-                        32
-                    );
-                }
-                break;
-        }
-
-        if (!threeGeometry) return null;
-
-        const material = new THREE.MeshStandardMaterial({ color: 0x888888 });
-        return new THREE.Mesh(threeGeometry, material);
-    }
-
-    /**
-     * Set joint angle
-     */
-    static setJointAngle(joint, angle) {
-        joint.currentValue = angle;
-
-        if (joint.threeObject) {
-            if (joint.type === 'revolute' || joint.type === 'continuous') {
-                const axis = new THREE.Vector3(...joint.axis.xyz).normalize();
-                joint.threeObject.rotation.setFromAxisAngle(axis, angle);
-                // Update matrix
-                joint.threeObject.updateMatrixWorld(true);
+            (link?.threeObject || stage).add(mesh);
+            if (link) {
+                const visual = new VisualGeometry();
+                visual.name = mesh.name;
+                visual.threeObject = mesh;
+                link.visuals.push(visual);
             }
         }
     }
 }
 
+export class USDAdapter {
+    static async parse(content, fileMap, file, options = {}) {
+        const { loadUsd } = await import('@huggingface/usd-web-viewer');
+        const files = new Map(uniqueFiles(fileMap).map(entry => [entry.path, entry.file]));
+        const path = currentPath(file, fileMap);
+        files.set(path, file);
+        const result = await loadUsd(path, { files, signal: options.signal });
+        try {
+            await result.complete;
+            return this.fromStage(result, file.name);
+        } catch (error) {
+            result.dispose();
+            throw error;
+        }
+    }
+
+    static fromStage(result, filename) {
+        const { info } = result;
+        const { bodies, joints } = info.physics;
+        const meters = info.metersPerUnit || 1;
+        const model = new UnifiedRobotModel();
+        model.name = filename.replace(/\.usd[acz]?$/i, '');
+        model.threeObject = new THREE.Group();
+        const stage = new THREE.Group();
+        // SceneManager presents robot models in Z-up metric coordinates.
+        if (info.upAxis.toUpperCase() !== 'Z') stage.rotation.x = Math.PI / 2;
+        model.threeObject.add(stage);
+
+        const links = new Map();
+        const bodyNames = namesByPath(bodies);
+        for (const body of bodies) {
+            const link = new Link(bodyNames.get(body.path));
+            link.userData.usdBody = body;
+            link.rest = metricFrame(body.world, meters);
+            link.threeObject = group(link.name, link.rest);
+            // Scene interaction uses the same group markers as the MJCF adapter.
+            link.threeObject.isURDFLink = true;
+            link.inertial = inertial(body, meters);
+            stage.add(link.threeObject);
+            links.set(body.path, link);
+            model.addLink(link);
+        }
+        const jointNames = namesByPath(joints);
+        const movable = new Set(result.joints.map(j => j.path));
+        const edges = [];
+        const followers = new Map();
+        for (const source of joints) {
+            const child = links.get(source.body1);
+            const parent = links.get(source.body0);
+            const joint = new Joint(jointNames.get(source.path), source.kind);
+            joint.usdPath = source.path;
+            if (source.mimic) {
+                const reference = source.mimic.reference;
+                if (!followers.has(reference)) followers.set(reference, []);
+                followers.get(reference).push(source);
+            }
+            joint.readOnly = !movable.has(source.path) || !!source.mimic;
+            joint.child = child?.name ?? null;
+            joint.parent = parent?.name ?? null;
+            joint.axis.xyz = ['X','Y','Z'].map(axis => Number(axis === source.axis));
+            const factor = source.kind === 'revolute' ? Math.PI / 180 : 1;
+            joint.currentValue = (source.rest || 0) * factor;
+            joint.restValue = joint.currentValue;
+            joint.limits = {
+                lower: source.lower == null ? undefined : source.lower * factor,
+                upper: source.upper == null ? undefined : source.upper * factor
+            };
+            model.addJoint(joint);
+            // A Three.js tree can contain one incoming edge per body. Other stage
+            // constraints stay available in the metadata and cannot create a cycle.
+            joint.treeEdge = false;
+            if (!child || !source.enabled || child.incoming) continue;
+            let ancestor = parent;
+            while (ancestor && ancestor !== child) ancestor = ancestor.incoming?.parent;
+            if (ancestor) continue;
+            const frame = metricFrame(source.frame0, meters);
+            const local = parent ? parent.rest.clone().invert().multiply(frame) : frame.clone();
+            joint.threeObject = group(joint.name, local);
+            joint.threeObject.isURDFJoint = true;
+            (parent?.threeObject || stage).add(joint.threeObject);
+            const childLocal = frame.clone().invert().multiply(child.rest);
+            child.threeObject.matrix.copy(childLocal);
+            childLocal.decompose(child.threeObject.position, child.threeObject.quaternion, child.threeObject.scale);
+            joint.threeObject.add(child.threeObject);
+            child.incoming = { parent, joint, inverseChildLocal: childLocal.invert() };
+            edges.push(child);
+            joint.treeEdge = true;
+        }
+        const roots = [...links.values()].filter(link => !link.incoming?.parent);
+        model.rootLink = roots[0]?.name ?? null;
+        const batches = [];
+        attachVisuals(result, stage, links, meters, batches);
+
+        // The HF pose solver owns the motion. Express its posed body matrices in
+        // our link/joint hierarchy so viewport handles and physical overlays follow.
+        // HF clamps to the authored limits. Store only requested positions which
+        // differ from its solver, in its public units (degrees or meters).
+        const overrides = new Map();
+        const sync = (positions = result.getJointPositions()) => {
+            const inverse = result.root.matrixWorld.clone().invert();
+            for (const [path, link] of links) {
+                const world = result.getWorldMatrix(path);
+                link.pose = world ? metricFrame(world.premultiply(inverse).elements, meters) : link.rest;
+            }
+            for (const child of edges) {
+                const { parent, joint, inverseChildLocal } = child.incoming;
+                const m = joint.threeObject.matrix.copy(child.pose);
+                if (parent) m.premultiply(parent.pose.clone().invert());
+                m.multiply(inverseChildLocal);
+                if (overrides.has(joint.usdPath)) {
+                    const extra = overrides.get(joint.usdPath) - positions[joint.usdPath];
+                    const axis = new THREE.Vector3(...joint.axis.xyz);
+                    const motion = new THREE.Matrix4();
+                    if (joint.type === 'revolute') motion.makeRotationAxis(axis, THREE.MathUtils.degToRad(extra));
+                    else motion.makeTranslation(axis.multiplyScalar(extra));
+                    m.multiply(motion);
+                }
+                m.decompose(joint.threeObject.position, joint.threeObject.quaternion, joint.threeObject.scale);
+                joint.threeObject.matrixWorldNeedsUpdate = true;
+            }
+            for (const joint of model.joints.values()) {
+                if (Object.hasOwn(positions, joint.usdPath)) {
+                    joint.currentValue = (overrides.get(joint.usdPath) ?? positions[joint.usdPath]) * (joint.type === 'revolute' ? Math.PI / 180 : 1);
+                }
+            }
+            model.threeObject.updateWorldMatrix(true, true);
+        };
+        result.root.updateWorldMatrix(true, false);
+        function recordRequested(path, value, positions, ignoreLimits, visited = new Set()) {
+            if (visited.has(path)) return;
+            visited.add(path);
+            if (ignoreLimits && value !== positions[path]) overrides.set(path, value);
+            else overrides.delete(path);
+            for (const follower of followers.get(path) || []) {
+                if (!Object.hasOwn(positions, follower.path)) continue;
+                const { gearing, offset } = follower.mimic;
+                recordRequested(follower.path, -(gearing * value + offset), positions, ignoreLimits, visited);
+            }
+        }
+        model.usd = {
+            info, roots: roots.map(link => link.name),
+            setJoint(joint, value, ignoreLimits = false) {
+                if (!joint.readOnly) {
+                    const requested = joint.type === 'revolute' ? THREE.MathUtils.radToDeg(value) : value;
+                    result.setJointPositions({ [joint.usdPath]: requested });
+                    const positions = result.getJointPositions();
+                    recordRequested(joint.usdPath, requested, positions, ignoreLimits);
+                    sync(positions);
+                }
+                return joint.currentValue;
+            },
+            enforceLimits() {
+                const restored = [...model.joints.values()].filter(j => overrides.has(j.usdPath));
+                if (restored.length) {
+                    overrides.clear();
+                    sync();
+                }
+                return restored;
+            },
+            reset() {
+                overrides.clear();
+                result.resetJointPositions();
+                sync();
+            },
+            dispose() { for (const batch of batches) batch.dispose(); result.dispose(); }
+        };
+        return model;
+    }
+}

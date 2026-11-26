@@ -69,6 +69,7 @@ function findParentJoint(link, model) {
     while (current) {
         if (current.isURDFJoint || current.type === 'URDFJoint') {
             const joint = model.joints.get(current.name);
+            if (joint?.readOnly && joint.type !== 'fixed') return null;
             if (isScalarJoint(joint)) return joint;
         }
         current = current.parent;
@@ -318,7 +319,7 @@ export class JointDragControls {
 
         plane.normal
             .copy(axis)
-            .transformDirection(jointObj.parent?.matrixWorld || new THREE.Matrix4())
+            .transformDirection(joint.usdPath ? jointObj.matrixWorld : (jointObj.parent?.matrixWorld || new THREE.Matrix4()))
             .normalize();
 
         return tempVector.dot(plane.normal);
@@ -349,7 +350,7 @@ export class JointDragControls {
                 if (manipulating.limits) {
                     const ignoreLimits = this.model?.userData?.ignoreLimits || this.model?.threeObject?.userData?.ignoreLimits || false;
                     if (!ignoreLimits) {
-                        newAngle = Math.max(manipulating.limits.lower, Math.min(manipulating.limits.upper, newAngle));
+                        newAngle = Math.max(manipulating.limits.lower ?? -Infinity, Math.min(manipulating.limits.upper ?? Infinity, newAngle));
                     }
                 }
 

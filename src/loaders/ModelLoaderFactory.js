@@ -104,7 +104,7 @@ export class ModelLoaderFactory {
      * @param {string} fileName - File name (key in fileMap)
      * @param {Map} fileMap - File map (path -> File object), for loading mesh files
      * @param {File} file - Original file object (optional)
-     * @param {Object} options - Additional options (e.g., usdViewerManager)
+     * @param {Object} options - Additional options (e.g., AbortSignal for USD loads)
      */
     static async loadModel(fileType, content, fileName, fileMap = null, file = null, options = {}) {
         // Extract base path from fileName for MJCF include resolution
@@ -745,7 +745,7 @@ export class ModelLoaderFactory {
      * @param {string|ArrayBuffer} content - USD content
      * @param {Map} fileMap - File map
      * @param {File} file - Original file object
-     * @param {Object} options - Additional options (e.g., usdViewerManager)
+     * @param {Object} options - Additional options (e.g., AbortSignal for USD loads)
      */
     static async loadUSD(content, fileMap = null, file = null, options = {}) {
         try {
@@ -771,12 +771,13 @@ export class ModelLoaderFactory {
             ignoreLimits = true;
         }
 
+        if (model.usd) return model.usd.setJoint(joint, angle, ignoreLimits);
+
         // Call corresponding adapter based on model type
         // URDF format: joint.threeObject is URDFJoint object, has setJointValue or setAngle method
         if (joint.threeObject && (typeof joint.threeObject.setJointValue === 'function' || typeof joint.threeObject.setAngle === 'function')) {
             URDFAdapter.setJointAngle(joint, angle, ignoreLimits);
         } else {
-            // MJCF or USD format
             MJCFAdapter.setJointAngle(joint, angle, updateMatrices);
         }
 

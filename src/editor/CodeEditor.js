@@ -2,7 +2,7 @@
  * CodeMirror 6 code editor wrapper
  */
 import { EditorView, basicSetup } from 'codemirror';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { xml } from '@codemirror/lang-xml';
 import { vscodeDark } from '@uiw/codemirror-theme-vscode';
 import { githubLight, githubDark } from '@uiw/codemirror-theme-github';
@@ -14,6 +14,7 @@ export class CodeEditor {
         this.view = null;
         this.onChangeCallback = null;
         this.currentTheme = theme;
+        this.readOnlyMode = new Compartment();
 
         this.setupEditor();
     }
@@ -33,6 +34,15 @@ export class CodeEditor {
         }
     }
 
+    accessExtensions() {
+        return [EditorState.readOnly.of(!!this.readOnly), EditorView.editable.of(!this.readOnly)];
+    }
+
+    setReadOnly(value) {
+        this.readOnly = value;
+        this.view.dispatch({ effects: this.readOnlyMode.reconfigure(this.accessExtensions()) });
+    }
+
     setupEditor() {
         // Clear container
         this.parentElement.innerHTML = '';
@@ -42,6 +52,7 @@ export class CodeEditor {
             doc: '',
             extensions: [
                 basicSetup,
+                this.readOnlyMode.of(this.accessExtensions()),
                 xml(),
                 this.getThemeExtension(), // Use theme
                 EditorView.theme({

@@ -29,6 +29,9 @@ importers:
       '@codemirror/view':
         specifier: ^6.23.0
         version: 6.38.6
+      '@huggingface/usd-web-viewer':
+        specifier: 0.2.1
+        version: 0.2.1(three@0.163.0)
       '@uiw/codemirror-theme-dracula':
         specifier: ^4.21.21
         version: 4.25.2(@codemirror/language@6.11.3)(@codemirror/state@6.5.2)(@codemirror/view@6.38.6)
@@ -228,6 +231,16 @@ packages:
     engines: {node: '>=12'}
     cpu: [x64]
     os: [win32]
+
+  '@huggingface/usd-web-viewer@0.2.1':
+    resolution: {integrity: sha512-3O518YCdmrjU86PGp78VDIc7yIA4z4AXru65252mRGm9IvURPc78oMtaBBpgkSGCZOHNf6M/Peld1RkVm6jniA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@types/three': '>=0.162.0 <0.187.0'
+      three: '>=0.162.0 <0.187.0'
+    peerDependenciesMeta:
+      '@types/three':
+        optional: true
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -785,6 +798,10 @@ snapshots:
 
   '@esbuild/win32-x64@0.18.20':
     optional: true
+
+  '@huggingface/usd-web-viewer@0.2.1(three@0.163.0)':
+    dependencies:
+      three: 0.163.0
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

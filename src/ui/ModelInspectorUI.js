@@ -7,6 +7,8 @@ import { currentPath } from '../inspection/AssetPaths.js';
 
 const words = {
     zh: {
+        usdWhole: 'USD 整体', usdDeclared: '物理参数来自 USD Physics。', usdPath: 'USD Prim 路径', dependencies: '读取的 USD 资源',
+        massSource: '质量来源', authored: '刚体声明', colliders: '碰撞体', usdFrame: '当前姿态的参考坐标系：', usdStage: '模型坐标系', usdWarnings: 'USD 加载提示',
         physics: '查看物理属性', source: '查看来源', mesh: '面片统计', checks: '模型体检报告', close: '关闭',
         unsupported: '当前文件不支持此项检查', noModel: '请先加载模型', loading: '正在分析…', whole: 'URDF 整体', select: '选择 link / 整体',
         pick: '也可点击模型或结构树选择 link。', mass: '质量 (kg)', subtotal: '已知质量小计 (kg)',
@@ -47,6 +49,8 @@ const words = {
         sourceModified: '来源清单 SHA-256 校验失败',
     },
     en: {
+        usdWhole: 'Whole USD model', usdDeclared: 'Physical properties from USD Physics.', usdPath: 'USD prim path', dependencies: 'Loaded USD resources',
+        massSource: 'Mass source', authored: 'Authored on body', colliders: 'Colliders', usdFrame: 'Current pose reference frame: ', usdStage: 'Model frame', usdWarnings: 'USD loader warnings',
         physics: 'Physical properties', source: 'View source', mesh: 'Mesh statistics', checks: 'Model health report', close: 'Close',
         unsupported: 'This inspection is unavailable for the current file', noModel: 'Load a model first', loading: 'Analyzing…', whole: 'Whole URDF', select: 'Select link / whole model',
         pick: 'You can also select a link in the viewport or structure tree.', mass: 'Mass (kg)', subtotal: 'Known mass subtotal (kg)',
@@ -133,11 +137,11 @@ export class ModelInspectorUI {
         sceneManager.on('linkSelected', link => {
             if (!this.model?.links?.has(link.name)) return;
             this.selected = link.name;
-            if (this.visible && ['physics', 'mesh'].includes(this.mode)) this.render();
+            if (this.visible && ['physics', 'mesh', 'source'].includes(this.mode)) this.render();
         });
         sceneManager.on('isolationChanged', link => {
             if (link && this.model?.links?.has(link.name)) this.selected = link.name;
-            if (this.visible && ['physics', 'mesh'].includes(this.mode)) this.render();
+            if (this.visible && ['physics', 'mesh', 'source'].includes(this.mode)) this.render();
         });
         poseController.subscribe(event => {
             if (event.type !== 'jointChanged' || !this.visible || this.mode !== 'physics' || this.framePending) return;
@@ -168,7 +172,8 @@ export class ModelInspectorUI {
     updateButtons() {
         const robot = !!this.model?.links?.size && !this.isMesh && !!this.model.sourceXML;
         for (const [mode, button] of this.buttons) {
-            button.disabled = mode === 'source' ? !this.file : mode === 'mesh' ? !(this.model?.meshStatistics || robot) : !robot;
+            const usdPhysics = mode === 'physics' && !!this.model?.usd && this.model.links.size > 0;
+            button.disabled = mode === 'source' ? !this.file : mode === 'mesh' ? !(this.model?.meshStatistics || robot) : !(robot || usdPhysics);
             button.title = button.disabled ? this.t(this.file ? 'unsupported' : 'noModel') : this.t(mode);
             button.classList.toggle('active', this.visible && mode === this.mode);
             button.setAttribute('aria-expanded', String(this.visible && mode === this.mode));
@@ -252,7 +257,7 @@ export class ModelInspectorUI {
         const label = node('label', this.t('select'), 'inspector-selector');
         const select = node('select');
         select.setAttribute('aria-label', this.t('select'));
-        select.append(new Option(this.t('whole'), ''));
+        select.append(new Option(this.t(this.model.usd ? 'usdWhole' : 'whole'), ''));
         for (const link of physics.links) select.append(new Option(link.name, link.name));
         select.value = this.selected;
         select.disabled = !!this.sceneManager.isolationManager?.link;
@@ -262,6 +267,12 @@ export class ModelInspectorUI {
         this.paragraph(select.disabled ? i18n.t('isolationExitHint') : this.t('pick'));
         const link = physics.links.find(l => l.name === this.selected);
         if (link) {
+            const body = this.model.links.get(link.name)?.userData.usdBody;
+            if (body) {
+                this.field('usdPath', body.path);
+                this.field('massSource', body.mass ? this.t(body.mass.source) : this.t('unavailable'));
+                this.field('colliders', body.colliders.join(', ') || '—');
+            }
             this.field('mass', link.mass === null ? this.t('unavailable') : format(link.mass));
             this.field('origin', link.origin?.map(format).join(', ') || this.t('unavailable'));
             this.field('rotation', link.rpy?.map(format).join(', ') || this.t('unavailable'));
@@ -270,7 +281,7 @@ export class ModelInspectorUI {
             this.tensor('rootTensor', link.rootInertia);
             for (const issue of link.issues) this.paragraph(this.t(issue), 'inspector-warning');
         } else {
-            this.paragraph(this.t('currentFrame') + physics.frame);
+            this.paragraph(this.model.usd ? this.t('usdFrame') + (physics.frame || this.t('usdStage')) : this.t('currentFrame') + physics.frame);
             this.field(physics.massComplete ? 'mass' : 'subtotal', format(physics.mass));
             this.field(physics.massComplete ? 'com' : 'knownCOM', physics.com?.map(format).join(', ') || this.t('unavailable'));
             this.tensor(physics.massComplete ? 'inertia' : 'knownInertia', physics.massComplete ? physics.inertia : physics.knownInertia);
@@ -286,7 +297,7 @@ export class ModelInspectorUI {
                 }
             }
         }
-        this.paragraph(this.t('declared'));
+        this.paragraph(this.t(this.model.usd ? 'usdDeclared' : 'declared'));
     }
     renderMesh() {
         this.field('file', this.file.name);
@@ -301,7 +312,7 @@ export class ModelInspectorUI {
         const label = node('label', this.t('select'), 'inspector-selector');
         const select = node('select');
         select.setAttribute('aria-label', this.t('select'));
-        select.append(new Option(this.t('whole'), ''));
+        select.append(new Option(this.t(this.model.usd ? 'usdWhole' : 'whole'), ''));
         for (const link of snapshot.links) select.append(new Option(link.name, link.name));
         select.value = this.selected;
         select.disabled = !!this.sceneManager.isolationManager?.link;
@@ -330,6 +341,13 @@ export class ModelInspectorUI {
         this.paragraph(this.t('robotMeshNote'));
     }
     renderSource(result) {
+        if (this.model?.usd) {
+            const prim = this.model.links.get(this.selected)?.userData.usdBody?.path;
+            if (prim) this.field('usdPath', prim);
+            const { dependencies, warnings } = this.model.usd.info;
+            this.field('dependencies', dependencies.map(resource => resource.url).join(', '));
+            if (warnings.length) this.field('usdWarnings', warnings.map(w => w.message).join(', '));
+        }
         this.field('file', result.path);
         this.field('import', this.t('local'));
         this.field('digest', result.hash || result.hashError || this.t('unavailable'));

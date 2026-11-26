@@ -138,6 +138,10 @@ export function isScalarJoint(joint) {
     return ['revolute', 'continuous', 'prismatic'].includes(joint?.type);
 }
 
+export function isControllableJoint(joint) {
+    return isScalarJoint(joint) && !joint.readOnly;
+}
+
 /**
  * JointLimits interface
  */

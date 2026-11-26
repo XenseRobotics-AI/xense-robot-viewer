@@ -169,10 +169,14 @@ export class SceneManager {
             return;
         }
 
+        if (model.usd) {
+            this.environmentManager.applyUsdLighting(this.renderer, this.visualizationManager.showEnhancedLighting);
+        }
+
         // Check if single mesh model (no joints)
         const isSingleMesh = !model.joints || model.joints.size === 0;
 
-        if (isSingleMesh) {
+        if (isSingleMesh && !model.usd) {
             // Single mesh file: add directly to scene, no world rotation
             // DAE file's ColladaLoader already handles Z-up to Y-up conversion
             this.scene.add(model.threeObject);
@@ -251,11 +255,12 @@ export class SceneManager {
         // Don't adjust camera on first time, wait for mesh to load completely
         this.updateEnvironment(false);
 
-        if (isSingleMesh) {
+        if (isSingleMesh || model.usd) {
             // Single mesh: synchronous loading, delay camera adjustment to keep snapshot occlusion
             // Use requestAnimationFrame to ensure rendering completes
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
+                    if (this.currentModel !== model) return;
                     this.updateEnvironment(true);
 
                     // Trigger model ready event
@@ -266,16 +271,19 @@ export class SceneManager {
             // URDF/MJCF model: mesh files are loaded asynchronously, need to delay
             // Multiple extractions to catch meshes loaded at different times
             setTimeout(() => {
+                if (this.currentModel !== model) return;
                 this.visualizationManager.extractVisualAndCollision(model);
             }, 100);
 
             setTimeout(() => {
+                if (this.currentModel !== model) return;
                 this.visualizationManager.extractVisualAndCollision(model);
                 this.updateEnvironment(true);
                 this.emit('modelReady', model);
             }, 1000);
 
             setTimeout(() => {
+                if (this.currentModel !== model) return;
                 this.visualizationManager.extractVisualAndCollision(model);
             }, 2500);
         }
@@ -301,6 +309,10 @@ export class SceneManager {
             this.dragControls = null;
         }
 
+        if (model?.usd) {
+            this.environmentManager.clearUsdLighting(this.renderer);
+            model.usd.dispose();
+        }
         this.currentModel = null;
     }
 
@@ -337,12 +349,11 @@ export class SceneManager {
                 current = current.parent;
             }
 
-            if (!child.geometry.boundingBox) {
-                child.geometry.computeBoundingBox();
-            }
-            if (!child.geometry.boundingBox) return;
+            const bounded = child.isInstancedMesh ? child : child.geometry;
+            if (!bounded.boundingBox) bounded.computeBoundingBox();
+            if (!bounded.boundingBox) return;
 
-            childBounds.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
+            childBounds.copy(bounded.boundingBox).applyMatrix4(child.matrixWorld);
             bounds.union(childBounds);
         });
 
@@ -770,6 +781,15 @@ export class SceneManager {
 
     setIgnoreLimits(ignore) {
         this.ignoreLimits = ignore;
+        if (!ignore && this.currentModel?.usd) {
+            const restored = this.currentModel.usd.enforceLimits();
+            for (const joint of restored) {
+                this.poseController?.emit({ type: 'jointChanged', source: 'limits', commit: false,
+                    model: this.currentModel, joint, jointName: joint.name, value: joint.currentValue });
+            }
+            this.redraw();
+            this.onMeasurementUpdate?.();
+        }
 
         // Update model's userData (need to set in two locations)
         if (this.currentModel) {

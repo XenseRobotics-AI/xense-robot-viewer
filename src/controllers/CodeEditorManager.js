@@ -8,6 +8,7 @@ import { readFileContent } from '../utils/FileUtils.js';
 export class CodeEditorManager {
     constructor() {
         this.codeEditorInstance = null;
+        this.loadRevision = 0;
         this.editorState = {
             currentFile: null,
             currentContent: '',
@@ -272,8 +273,15 @@ export class CodeEditorManager {
             return;
         }
 
+        const revision = ++this.loadRevision;
         try {
-            const content = await readFileContent(file);
+            const header = /\.usd[acz]?$/i.test(file.name) ? await file.slice(0, 8).text() : '';
+            const binary = header === 'PXR-USDC' || header.startsWith('PK');
+            const content = binary ? [file.name, header === 'PXR-USDC' ? 'USD Crate (USDC)' : 'USD ZIP (USDZ)',
+                file.size.toLocaleString() + ' bytes'].join('\n') : await readFileContent(file);
+            if (revision !== this.loadRevision) return;
+            this.codeEditorInstance.setReadOnly(binary);
+            document.getElementById('reload-btn').disabled = binary;
 
             // Save file reference and original content
             this.editorState.currentFile = file;
@@ -346,8 +354,12 @@ export class CodeEditorManager {
      */
     async performSave() {
         try {
-            const newContent = this.codeEditorInstance.getValue();
             const fileName = this.editorState.currentFile.name;
+            if (this.codeEditorInstance.readOnly) {
+                this.downloadFile(this.editorState.currentFile, fileName);
+                return;
+            }
+            const newContent = this.codeEditorInstance.getValue();
 
             // 1. Download file to local
             this.downloadFile(newContent, fileName);
@@ -385,7 +397,7 @@ export class CodeEditorManager {
      */
     downloadFile(content, fileName) {
         try {
-            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const blob = content instanceof Blob ? content : new Blob([content], { type: 'text/plain;charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -454,7 +466,9 @@ export class CodeEditorManager {
     clearEditor() {
         if (!this.codeEditorInstance) return;
 
-        // Clear editor content
+        ++this.loadRevision;
+        this.codeEditorInstance.setReadOnly(false);
+        document.getElementById('reload-btn').disabled = false;
         this.codeEditorInstance.setValue('');
 
         // Reset state

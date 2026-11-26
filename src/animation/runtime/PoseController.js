@@ -1,4 +1,4 @@
-import { isScalarJoint } from '../../models/UnifiedRobotModel.js';
+import { isControllableJoint } from '../../models/UnifiedRobotModel.js';
 import { ModelLoaderFactory } from '../../loaders/ModelLoaderFactory.js';
 
 /**
@@ -35,7 +35,7 @@ export class PoseController {
     getPose() {
         const pose = {};
         this.model?.joints?.forEach((joint, name) => {
-            if (isScalarJoint(joint)) {
+            if (isControllableJoint(joint)) {
                 pose[name] = joint.currentValue ?? 0;
             }
         });
@@ -53,7 +53,7 @@ export class PoseController {
         } = options;
 
         const joint = this.model?.joints?.get(jointName);
-        if (!isScalarJoint(joint) || !Number.isFinite(value)) {
+        if (!isControllableJoint(joint) || !Number.isFinite(value)) {
             return null;
         }
 
@@ -65,7 +65,7 @@ export class PoseController {
             appliedValue = Math.max(lower, Math.min(upper, appliedValue));
         }
 
-        ModelLoaderFactory.setJointAngle(this.model, jointName, appliedValue, limitsAreIgnored, !this.model.constraintSolver);
+        appliedValue = ModelLoaderFactory.setJointAngle(this.model, jointName, appliedValue, limitsAreIgnored, !this.model.constraintSolver) ?? appliedValue;
         joint.currentValue = appliedValue;
 
         if (applyConstraints && this.sceneManager?.constraintManager) {
@@ -95,7 +95,7 @@ export class PoseController {
 
     commitJointValue(jointName, { source = 'user' } = {}) {
         const joint = this.model?.joints?.get(jointName);
-        if (!isScalarJoint(joint)) return;
+        if (!isControllableJoint(joint)) return;
 
         this.emit({
             type: 'jointChanged',

@@ -1,4 +1,4 @@
-import { isScalarJoint } from '../../models/UnifiedRobotModel.js';
+import { isControllableJoint } from '../../models/UnifiedRobotModel.js';
 import { AnimationStore } from '../core/AnimationStore.js';
 import { EditorSelection } from '../core/EditorSelection.js';
 import { PlaybackController } from '../runtime/PlaybackController.js';
@@ -765,7 +765,7 @@ export class AnimationWorkspace {
     reconcileModelTracks() {
         const jointNames = [];
         this.model?.joints?.forEach((joint, name) => {
-            if (isScalarJoint(joint)) jointNames.push(name);
+            if (isControllableJoint(joint)) jointNames.push(name);
         });
         this.store.project.robot.jointNames = jointNames;
         this.store.project.robot.joints = {};

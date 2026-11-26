@@ -43,7 +43,10 @@ export class ModelGraphView {
             text: '#e0e0e0'
         };
 
-        const treeData = this.buildHierarchy(model.rootLink, model);
+        const roots = model.usd?.roots;
+        const treeData = roots?.length > 1
+            ? { name: model.name, children: roots.map(root => this.buildHierarchy(root, model)) }
+            : this.buildHierarchy(model.rootLink, model);
         if (!treeData) {
             emptyState?.classList.remove('hidden');
             return;
@@ -589,7 +592,7 @@ export class ModelGraphView {
 
         // 1. Find child nodes through joints
         model.joints.forEach((joint, jointName) => {
-            if (joint.parent === linkName && joint.child) {
+            if (joint.treeEdge !== false && joint.parent === linkName && joint.child) {
                 const childNode = this.buildHierarchy(joint.child, model);
                 if (childNode) {
                     childNode.jointName = jointName;

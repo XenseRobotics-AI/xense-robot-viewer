@@ -40,7 +40,7 @@ export class VisualizationManager {
         model.threeObject.traverse((child) => {
             // Viewer helpers (axes, COM, inertia) are not robot geometry
             if (VisualizationManager.isVisualizationHelper(child)) return;
-            if (child.isMesh && child.material) {
+            if (!model.usd && child.isMesh && child.material) {
                 const materials = Array.isArray(child.material) ? child.material : [child.material];
                 const processedMaterials = [];
 
@@ -207,7 +207,7 @@ export class VisualizationManager {
         model.threeObject.traverse((child) => {
             // Viewer helpers (axes, COM, inertia) are not robot geometry
             if (VisualizationManager.isVisualizationHelper(child)) return;
-            if (child.isMesh && child.material) {
+            if (!model.usd && child.isMesh && child.material) {
                 // Check if this is a collision mesh
                 let isInCollider = false;
                 let checkNode = child;
@@ -439,6 +439,11 @@ export class VisualizationManager {
      */
     toggleEnhancedLighting(enable) {
         this.showEnhancedLighting = enable;
+
+        if (this.sceneManager.currentModel?.usd) {
+            this.sceneManager.environmentManager.applyUsdLighting(this.sceneManager.renderer, enable);
+            return;
+        }
 
         // Process current model first (most comprehensive, covers all meshes including DAE files)
         // This is critical because DAE files may have nested Groups and material arrays

@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<robot name="hinge_demo">
+  <link name="base">
+    <inertial>
+      <origin xyz="0 0 0.01"/>
+      <mass value="0.2"/>
+      <inertia ixx="0.00003167" ixy="0" ixz="0" iyy="0.00003167" iyz="0" izz="0.00005"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.01"/>
+      <geometry><cylinder radius="0.02236" length="0.02"/></geometry>
+      <material name="base_gray"><color rgba="0.35 0.39 0.44 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.01"/>
+      <geometry><cylinder radius="0.02236" length="0.02"/></geometry>
+    </collision>
+  </link>
+  <link name="pointer">
+    <inertial>
+      <origin xyz="0.02 0.01 0.0075"/>
+      <mass value="0.01984"/>
+      <inertia ixx="0.00000186" ixy="0.0000007936" ixz="0.0000005952"
+               iyy="0.0000054312" iyz="0.0000002976" izz="0.000005952"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="pointer.stl"/></geometry>
+      <material name="orange"><color rgba="0.95 0.42 0.12 1"/></material>
+    </visual>
+    <collision><geometry><mesh filename="pointer.stl"/></geometry></collision>
+  </link>
+  <joint name="hinge" type="revolute">
+    <parent link="base"/>
+    <child link="pointer"/>
+    <origin xyz="0 0 0.02"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.57" upper="1.57" effort="1" velocity="1"/>
+  </joint>
+</robot>

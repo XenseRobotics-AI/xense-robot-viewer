@@ -1,0 +1,30 @@
+solid pointer
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 0.04 0
+      vertex 0.08 0 0
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 0.08 0 0
+      vertex 0 0 0.03
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0 0 0
+      vertex 0 0 0.03
+      vertex 0 0.04 0
+    endloop
+  endfacet
+  facet normal 0.28734789 0.57469577 0.76626103
+    outer loop
+      vertex 0.08 0 0
+      vertex 0 0.04 0
+      vertex 0 0 0.03
+    endloop
+  endfacet
+endsolid pointer

@@ -1,7 +1,3 @@
-![screenshot](./docs/screenshot.png)
-
----
-
 # Xense Robot Viewer
 
 [![Version](https://img.shields.io/badge/version-v1.3.2-blue.svg)](https://github.com/XenseRobotics-AI/xense-robot-viewer)
@@ -14,11 +10,27 @@
 
 **Xense Robot Viewer** is maintained by [XenseRobotics-AI](https://github.com/XenseRobotics-AI) for further customization. It is a web-based 3D viewer for robot models and scenes. Built on top of [Three.js](https://threejs.org/), it provides an intuitive interface for visualizing, editing, and simulating robots directly in the browser without any installation required. This tool helps you visualize and analyze robot structures, joints, and physical properties.
 
-For instructions in Chinese on opening USD assets, posing joints, isolating parts, sizing markers, and reopening recent folders, see the [中文操作说明](docs/usage.zh-CN.md).
+[中文快速上手与操作说明](docs/usage.zh-CN.md) · [Changelog](CHANGELOG.md)
 
-**Upstream Live Demo** (This is the original project's deployment, not a deployment of this repository. All processing happens in your browser - your models never leave your device):
+## Quick start
 
-[![Try it now](https://img.shields.io/badge/🌐_Try_it_now-viewer.robotsfan.com-brightgreen?style=for-the-badge)](http://viewer.robotsfan.com/)
+Use Node.js 22 and pnpm 9 to match the release build. If pnpm is missing, install it with `npm install --global pnpm@9`.
+
+```bash
+git clone https://github.com/XenseRobotics-AI/xense-robot-viewer.git
+cd xense-robot-viewer
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+1. Open the local URL printed by Vite (normally [localhost:3000](http://localhost:3000)). In the **Files** panel, choose **Load Folder** and select the included [examples/hinge](examples/hinge) directory.
+2. Select `hinge.urdf` in the file tree. Move the `hinge` slider in **Joints**. The orange pointer rotates on the gray base.
+3. Open **Physical properties** and select `pointer`. Its mass is **19.84 g**, its volume is approximately **16 cm³** and its average density is approximately **1.24 g/cm³**.
+4. Open **Model health report**. The example has zero errors and zero warnings. A source note is expected because it has no manufacturer manifest. On a model with a link issue, click the report entry to isolate the part, then choose **Exit isolation** to return to the assembly.
+
+For your own model, choose a directory containing the entry file and its meshes, Xacro includes or USD layers. You can also drop a self-contained file directly into the viewport. If a referenced mesh is missing, reopen the common parent folder and select the entry again.
+
+![Robot model and inspection panels](./docs/screenshot.png)
 
 ## Key Features
 
@@ -36,23 +48,7 @@ For instructions in Chinese on opening USD assets, posing joints, isolating part
 - **Physics Simulation**: Integrated MuJoCo engine for dynamics simulation (MJCF models)
 - **Scene Management**: File tree and scene graph visualization with hierarchical structure, last-folder and last-file recovery, and a collapsible recent-folder bar
 
-## Getting Started
-
-Use Node.js 20 or newer. This project uses **pnpm**, but you can also use **npm** or **yarn**.
-
-Clone the repository and install dependencies:
-
-```bash
-git clone https://github.com/XenseRobotics-AI/xense-robot-viewer.git
-cd xense-robot-viewer
-pnpm install
-```
-
-Start the development server:
-
-```bash
-pnpm run dev
-```
+## Development and production builds
 
 At startup, the development server probes native file watching. If this probe fails with `EMFILE` or `ENOSPC`, the server automatically switches to polling every 300 ms without changing system settings. Polling may use more CPU. Errors that occur later while watching project files do not trigger this fallback. To force polling (for example, on a network filesystem), run `CHOKIDAR_USEPOLLING=true CHOKIDAR_INTERVAL=300 pnpm run dev`; an explicit `CHOKIDAR_USEPOLLING=false` keeps native watching enabled and disables the automatic fallback.
 
@@ -71,6 +67,12 @@ pnpm test
 ```
 
 Tests cover model inspection, asset paths, USD joint limits and checksum manifests, pose presets, render scheduling, isolated selection, fixed-platform hover information, marker sizing, and recent-workspace recovery and storage.
+
+## Preview a URDF Xacro
+
+Open the ROS package folder (or its parent) so the viewer can read its Xacro includes, `package.xml` and mesh files. Select a `.urdf.xacro` entry in the file tree. The viewer expands its macros locally with `xacro-parser` and passes the resulting robot to the same `urdf-loader` used for URDF files. Joint controls, link inspection and collision display then work on the expanded model. [xacro-parser](https://github.com/gkjohnson/xacro-parser) · [urdf-loader](https://github.com/gkjohnson/urdf-loaders/tree/master/javascript)
+
+Selecting `_d405.urdf.xacro` previews one D405. Selecting `test_d435_multiple_cameras.urdf.xacro` previews the two cameras defined by that assembly. The file tree, editor, source inspection and recent-file history follow the selected file. For a standalone component the viewer uses its declared defaults and a temporary mounting frame when needed. A file containing only materials or requiring additional inputs opens as source with an empty 3D viewport.
 
 ## Open and pose a USD robot
 
@@ -116,7 +118,18 @@ The independent shortcut bar adds **Physical properties**, **View source**, **Me
 - **Physical properties**: select the whole URDF or a link, or click a link in the model/structure tree. Shows declared mass, center of mass, inertial-frame RPY, and the full symmetric inertia tensor. Whole-model COM and inertia update with the current joint pose, use root-link axes, and include rotation and the parallel-axis theorem. Missing values are reported; known-mass subtotals, COM and inertia are explicitly labeled as partial and are not presented as complete-model values.
 - **View source**: load the asset directory with its `asset.json`, matching `assembly*.json`, or `<filename>.source.json`. Shows upstream repository and revision/version, the current file SHA-256, and checksum status. File records can associate a renamed copy by matching SHA-256. Assembly instances resolve component manifests and check their `inputs` hashes against component entrypoints. GNU/BSD SHA-256 checksum lists and `<filename>.sha256` sidecars are also supported. An assembly's upstream `source.sha256` is displayed separately from the generated URDF's checksum. Without metadata, upstream identity and version remain unknown.
 - **Mesh statistics**: supports whole URDFs, individual links, and standalone STL/OBJ/DAE meshes. URDF statistics separate visual and collision geometry, count repeated instances, exclude viewer helpers, and update while meshes load. Each link shows only its own geometry; links without loaded visual or collision geometry show zero with an explanation. Shows triangles, vertex buffer entries, and mesh instances. File size is displayed in decimal MB (1 MB = 1,000,000 bytes), with up to three fractional digits; URDF file size excludes mesh assets and appears only for the whole model. Counts are independent of visibility; vertices are not welded. STL has no intrinsic length unit.
-- **Model health report**: checks missing/invalid inertial data, principal moments and inertia inequalities, link/joint tree structure, joint axes and limits, mimic references, resource paths and mesh scales. Source checksum mismatches also appear in the report. Issues identify the affected link, joint or file; link issues can open its physical properties. Export the report as JSON or run the checks again after a pose change.
+- **Model health report**: checks missing/invalid inertial data, principal moments and inertia inequalities, link/joint tree structure, joint axes and limits, mimic references, resource paths and mesh scales. Source checksum mismatches also appear in the report. Selecting a link issue isolates the part and keeps the report open. Export the report as JSON or run the checks again after a pose change.
+
+Mass is displayed in grams, volume in cm³ and average density in g/cm³. The viewer uses each link's visual solids, falling back to collision solids when the link has no visual geometry. Separate instances are summed, including overlaps. Open or unloaded surfaces have no volume estimate. The URDF and exported inertia values retain SI units.
+
+The health report checks mass and inertia on links declaring visual or collision STL assets, including missing assets. Report entries and bodies use red for errors, brown for warnings, and white for notes. Each body shows its highest severity. Coordinate frames are excluded from inertial checks. Structure, resource and provenance checks still cover the entire robot.
+
+- Physical links with missing collision geometry or more than **15,000 collision mesh triangles per link** receive a brown warning. Repeated mesh instances count separately. Analytic primitives carry no mesh triangle cost. Counts update as the meshes load.
+- Missing or invalid mass, COM and inertia on STL bodies are red errors, including an omitted COM position. A COM outside the link's local bounding box or inertia exceeding the limit implied by the mass, COM and bounds is also a red error. Each side of the box has a tolerance of 1 mm or 1% of the diagonal, whichever is larger.
+- A density note shows the closest common solid material when the relative difference exceeds 25% for all three references (PLA 1.24, aluminium 6061-T6 2.70 and Q235 steel 7.85 g/cm³). The panel shows geometry and density coverage.
+- Publisher checks compare manifest repositories for individual products and assembly components against a local list of manufacturer repositories. Unlisted sources require review. Missing evidence is reported separately from a checksum mismatch. A current mass record declared in an asset manifest can supply context alongside the URDF fields.
+
+Visual meshes can use different positive scale factors along each axis, for example to flatten a decorative ring. Non-uniform collision mesh scales trigger a warning to check the collision shape. Scale values on both visual and collision meshes must contain three finite, nonzero numbers.
 
 Inspection runs locally in the browser and does not upload models or query upstream repositories. SHA-256 requires HTTPS or localhost. Source manifests declare provenance; matching hashes establish file identity, not independent trust in a manifest. The health report does not replace dynamics simulation, collision testing, or hardware validation. Physical properties are available for URDF, expanded Xacro, and USD rigid bodies. The model health report supports URDF and expanded Xacro. Standalone meshes provide statistics and provenance.
 
@@ -143,6 +156,7 @@ We welcome contributions from the community! Whether you're fixing bugs, adding 
 - **Bug Reports**: Open an [issue](https://github.com/XenseRobotics-AI/xense-robot-viewer/issues) with details
 - **Feature Requests**: Open an [issue](https://github.com/XenseRobotics-AI/xense-robot-viewer/issues) to discuss ideas
 - **Pull Requests**: Submit PRs with clear descriptions and tests
+- Record user-visible changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). At release time, move those entries under the published tag and date, then start a fresh Unreleased section.
 
 ## Upstream and Contributors
 

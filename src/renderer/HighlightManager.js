@@ -378,7 +378,7 @@ export class HighlightManager {
         calculateTotalMass(link.threeObject, true);
 
         if (hasMass) {
-            linkMassEl.textContent = `Mass: ${totalMass.toFixed(4)} kg`;
+            linkMassEl.textContent = `Mass: ${Number((totalMass * 1000).toPrecision(7))} g`;
         } else {
             linkMassEl.textContent = 'Mass: N/A';
         }

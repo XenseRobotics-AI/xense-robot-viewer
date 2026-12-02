@@ -151,6 +151,7 @@ export class ModelLoaderFactory {
 
         return new Promise((resolve, reject) => {
             const loader = new URDFLoader(new THREE.LoadingManager());
+            const failedMeshFiles = new Set();
 
             // Enable collision parsing
             loader.parseCollision = true;
@@ -260,9 +261,11 @@ export class ModelLoaderFactory {
                                 if (meshObject) {
                                     done(meshObject, null);
                                 } else {
+                                    failedMeshFiles.add(file);
                                     done(null, new Error(`Failed to load mesh file: ${path}`));
                                 }
                             }).catch(err => {
+                                failedMeshFiles.add(file);
                                 console.error(`Failed to load mesh: ${path}`, err);
                                 done(null, err);
                             });
@@ -288,6 +291,7 @@ export class ModelLoaderFactory {
                 // Convert to unified model
                 try {
                     const model = URDFAdapter.convert(robot, content); // Pass original XML content
+                    model.failedMeshFiles = failedMeshFiles;
                     resolve(model);
                 } catch (error) {
                     console.error('URDF conversion error:', error);

@@ -9,7 +9,9 @@ export function inspectLinkPhysics(link, rootInverse = new Matrix4()) {
     const issues = [];
     const validity = p?.sourceValidity || {};
     const mass = p && validity.mass !== false && Number.isFinite(p.mass) && p.mass >= 0 ? p.mass : null;
-    if (mass === null) issues.push(p ? 'invalidMass' : 'missingInertial');
+    const declaration = link.threeObject?.urdfNode;
+    const frameOnly = !p && declaration?.tagName === 'link' && !declaration.querySelector('visual, collision');
+    if (mass === null && !frameOnly) issues.push(p ? 'invalidMass' : 'missingInertial');
     const origin = p && validity.origin !== false && vector(p.origin?.xyz) && vector(p.origin?.rpy) ? p.origin.xyz : null;
     if (p && !origin) issues.push('invalidOrigin');
     const inertia = p && validity.inertia !== false && tensorKeys.every(key => Number.isFinite(p[key]))
@@ -34,17 +36,17 @@ export function inspectLinkPhysics(link, rootInverse = new Matrix4()) {
             }
         } else issues.push('nonRigidTransform');
     }
-    return { name: link.name, mass, origin, rpy: origin ? p.origin.rpy : null, inertia: inertia ? rows(inertia) : null, rootCOM, rootInertia, issues };
+    return { name: link.name, mass, frameOnly, origin, rpy: origin ? p.origin.rpy : null, inertia: inertia ? rows(inertia) : null, rootCOM, rootInertia, issues };
 }
 
-export function inspectRobotPhysics(model) {
+export function inspectRobotPhysics(model, inspectedLinks = model.links.values()) {
     model.threeObject?.updateWorldMatrix(true, true);
     const usdRoot = model.usd?.roots.length === 1 ? model.links.get(model.rootLink)?.threeObject : null;
     const frameObject = usdRoot || model.threeObject;
     const inverse = frameObject ? frameObject.matrixWorld.clone().invert() : new Matrix4();
-    const links = [...model.links.values()].map(link => inspectLinkPhysics(link, inverse));
+    const links = [...inspectedLinks].map(link => inspectLinkPhysics(link, inverse));
     const mass = links.reduce((sum, link) => sum + (link.mass ?? 0), 0);
-    const massComplete = links.every(link => link.mass !== null);
+    const massComplete = links.every(link => link.mass !== null || link.frameOnly);
     const positive = links.filter(link => link.mass > 0);
     const knownCOM = mass > 0 && positive.every(link => link.rootCOM !== null);
     const com = knownCOM ? [0, 1, 2].map(i => positive.reduce((sum, link) => sum + link.mass * link.rootCOM[i], 0) / mass) : null;

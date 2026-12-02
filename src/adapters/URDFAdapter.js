@@ -388,6 +388,7 @@ export class URDFAdapter {
                     && element.getAttribute(name).trim() !== '' && Number.isFinite(Number(element.getAttribute(name)));
                 inertial.sourceValidity = {
                     mass: numericAttribute(massElement, 'value'),
+                    explicitCOM: !!originElement?.hasAttribute('xyz'),
                     origin: [inertial.origin.xyz, inertial.origin.rpy].every(value => value.length === 3 && value.every(Number.isFinite)),
                     inertia: ['ixx', 'iyy', 'izz', 'ixy', 'ixz', 'iyz'].every(key => numericAttribute(inertiaElement, key))
                 };

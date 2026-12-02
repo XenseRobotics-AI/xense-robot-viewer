@@ -8,6 +8,7 @@ import { InertialVisualization } from './InertialVisualization.js';
 import { ConstraintManager } from './ConstraintManager.js';
 import { CoordinateAxesManager } from './CoordinateAxesManager.js';
 import { HighlightManager } from './HighlightManager.js';
+import { HealthHighlights } from './HealthHighlights.js';
 import { MeasurementManager } from './MeasurementManager.js';
 import { PartIsolationManager } from './PartIsolationManager.js';
 import { DEFAULT_HELPER_SCALE, normalizeHelperScale, scaleDisplayHelper } from '../utils/HelperDisplayScale.js';
@@ -95,6 +96,7 @@ export class SceneManager {
         this.constraintManager = new ConstraintManager(this);
         this.axesManager = new CoordinateAxesManager(this);
         this.highlightManager = new HighlightManager(this);
+        this.healthHighlights = new HealthHighlights();
         this.isolationManager = new PartIsolationManager(this);
         this.measurementManager = new MeasurementManager(this);
 
@@ -139,7 +141,12 @@ export class SceneManager {
         }
         // Render immediately (for scenes requiring immediate update)
         this.isolationManager?.apply();
-        this.renderer.render(this.scene, this.camera);
+        if (this.healthHighlights?.severityByLink.size) {
+            this.healthHighlights.render(this.currentModel, this.visualizationManager.hiddenLinks,
+                () => this.renderer.render(this.scene, this.camera));
+        } else {
+            this.renderer.render(this.scene, this.camera);
+        }
         this.viewGizmo?.update();
         this._dirty = false;
         return true;
@@ -290,6 +297,7 @@ export class SceneManager {
     }
 
     removeModel(model) {
+        this.healthHighlights.setIssues([]);
         this.isolationManager.exit();
         if (model && model.threeObject && model.threeObject.parent) {
             model.threeObject.parent.remove(model.threeObject);

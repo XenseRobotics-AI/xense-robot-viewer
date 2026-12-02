@@ -7,6 +7,8 @@ const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '
 
 export const translations = {
     'zh-CN': {
+        'xacroSourceOnly': '此文件没有可独立预览的模型，已显示源码。',
+        'xacroLoadError': 'Xacro 加载失败。请确认已打开包含引用文件的 ROS 包目录。',
         // 顶部控制栏
         'visual': '视觉',
         'collision': '碰撞',
@@ -223,6 +225,8 @@ export const translations = {
         'fileType': '文件类型'
     },
     'en-US': {
+        'xacroSourceOnly': 'This file has no standalone model to preview. Showing its source.',
+        'xacroLoadError': 'Xacro loading failed. Open the ROS package folder containing the referenced files.',
         // Top control bar
         'visual': 'Visual',
         'collision': 'Collision',

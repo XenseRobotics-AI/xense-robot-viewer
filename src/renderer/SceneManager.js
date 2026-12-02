@@ -471,6 +471,8 @@ export class SceneManager {
         const distanceMultiplier = isSingleMesh ? 2.5 : 1.8;  // Single mesh: 2.5x distance, robot model: 1.8x distance
 
         const distance = maxDim / (2 * Math.tan(fov / 2)) * distanceMultiplier;
+        // A fitted centimeter-scale component can sit entirely inside the default 10 cm near plane.
+        this.camera.near = Math.min(0.1, distance * 0.05);
 
         // Side-back oblique view:
         // - From right-back (X positive + Z negative)

@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { URDFAdapter } from '../adapters/URDFAdapter.js';
 import { MJCFAdapter } from '../adapters/MJCFAdapter.js';
 import { USDAdapter } from '../adapters/USDAdapter.js';
+import { XacroWorkspace } from '../adapters/XacroWorkspace.js';
+import { currentPath } from '../inspection/AssetPaths.js';
 import { XacroAdapter } from '../adapters/XacroAdapter.js';
 import { resolveFileFromMap } from '../utils/FileUtils.js';
 
@@ -137,7 +139,7 @@ export class ModelLoaderFactory {
      * @param {Map} fileMap - File map
      * @param {File} file - Original file object (optional)
      */
-    static async loadURDF(content, fileName, fileMap = null, file = null) {
+    static async loadURDF(content, fileName, fileMap = null, file = null, packageRoots = null) {
         // Dynamically import urdf-loader
         let URDFLoader;
         try {
@@ -148,7 +150,7 @@ export class ModelLoaderFactory {
         }
 
         return new Promise((resolve, reject) => {
-            const loader = new URDFLoader();
+            const loader = new URDFLoader(new THREE.LoadingManager());
 
             // Enable collision parsing
             loader.parseCollision = true;
@@ -171,7 +173,9 @@ export class ModelLoaderFactory {
                     // Example: if URDF has package://go2w_description/meshes/file.stl
                     // resolvePath returns: packages['go2w_description'] + '/' + 'meshes/file.stl'
                     // We return a virtual path, actual loading handled in loadMeshCb
-                    packageMap[pkg] = pkg; // Return package name itself
+                    const roots = packageRoots?.get(pkg);
+                    if (roots?.length > 1) throw new Error(`Multiple local directories declare ROS package "${pkg}"`);
+                    packageMap[pkg] = roots?.length === 1 ? roots[0] || '.' : pkg;
                 });
 
                 // Add default empty package mapping
@@ -305,13 +309,11 @@ export class ModelLoaderFactory {
      * @param {File} file - Original file object (optional)
      */
     static async loadXacro(content, fileName, fileMap = null, file = null) {
-        try {
-            const model = await XacroAdapter.parse(content, fileName, fileMap, file);
-            return model;
-        } catch (error) {
-            console.error('Xacro parsing error:', error);
-            throw new Error('Xacro parsing failed: ' + error.message);
-        }
+        const workspace = await XacroWorkspace.from(fileMap);
+        const path = currentPath(file, fileMap) || fileName;
+        const urdf = await XacroAdapter.expand(content, path, workspace);
+        if (!urdf) return null;
+        return this.loadURDF(urdf, path, fileMap, file, workspace.packages);
     }
 
     /**

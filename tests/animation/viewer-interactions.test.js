@@ -7,6 +7,30 @@ import { SceneManager } from '../../src/renderer/SceneManager.js';
 import { CoordinateAxesManager } from '../../src/renderer/CoordinateAxesManager.js';
 import { InertialVisualization } from '../../src/renderer/InertialVisualization.js';
 
+test('auto-fit keeps a small camera housing in the frustum and restores depth precision for large models', () => {
+    const camera = new THREE.PerspectiveCamera(75, 1.6, 0.1, 1000);
+    const center = new THREE.Vector3();
+    const manager = {
+        camera, controls: { target: center.clone(), update() { camera.lookAt(this.target); } },
+        currentModel: { joints: new Map([['mount', {}]]) }, redraw() {}
+    };
+    const size = new THREE.Vector3(0.023, 0.042, 0.042);
+    const bounds = new THREE.Box3().setFromCenterAndSize(center, size);
+    SceneManager.prototype.fitCameraToModel.call(manager, bounds, center, size);
+    camera.updateMatrixWorld();
+    for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+            for (const z of [bounds.min.z, bounds.max.z]) {
+                const depth = new THREE.Vector3(x, y, z).project(camera).z;
+                assert.ok(depth > -1 && depth < 1, 'housing corner outside the depth range');
+            }
+        }
+    }
+    size.set(3, 2, 1);
+    SceneManager.prototype.fitCameraToModel.call(manager, bounds.setFromCenterAndSize(center, size), center, size);
+    assert.equal(camera.near, 0.1);
+});
+
 function fixture() {
     const root = new THREE.Group();
     const model = { threeObject: root, links: new Map(), joints: new Map() };

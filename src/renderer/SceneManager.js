@@ -473,6 +473,7 @@ export class SceneManager {
 
         const limitingFovTangent = Math.tan(fov / 2) * Math.min(1, this.camera.aspect);
         const distance = maxDim / (2 * limitingFovTangent) * distanceMultiplier;
+        this.camera.near = Math.min(0.1, distance * 0.05);
 
         // Side-back oblique view:
         // - From right-back (X positive + Z negative)

@@ -139,6 +139,9 @@ class App {
             // Initialize file handler
             this.fileHandler = new FileHandler();
             this.fileHandler.setupFileDrop();
+            this.fileHandler.onXacroNotice = (key, detail) => {
+                this.fileTreeView?.showXacroNotice(key, detail);
+            };
 
             this.fileHandler.onFilesLoaded = (files) => {
                 if (this.fileTreeView) {

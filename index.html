@@ -404,6 +404,13 @@
         .recent-workspace-actions button:disabled { opacity: 0.5; cursor: default; }
         .recent-workspace-options { display: flex; align-items: center; gap: 6px; }
         #recent-workspace-message:empty { display: none; }
+        #xacro-notice {
+            padding: 8px 12px;
+            font-size: 12px;
+            overflow-wrap: anywhere;
+            max-height: 35%;
+            overflow-y: auto;
+        }
         #recent-workspace-message { line-height: 1.5; color: var(--accent); }
 
         /* Top control bar */
@@ -3191,6 +3198,7 @@
                     </div>
                     <div id="recent-workspace-message" role="status" aria-live="polite"></div>
                 </section>
+                <div id="xacro-notice" role="status" aria-live="polite" hidden></div>
                 <div class="floating-panel-content" id="model-list">
                     <div class="empty-state" data-i18n="noFolder"></div>
                 </div>

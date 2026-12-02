@@ -3,6 +3,7 @@
  * Handles file drag-drop, loading, type detection, etc.
  */
 import * as THREE from 'three';
+import { UnifiedRobotModel } from '../models/UnifiedRobotModel.js';
 import { inspectMesh } from '../inspection/MeshStatistics.js';
 import { ModelLoaderFactory } from '../loaders/ModelLoaderFactory.js';
 import { readFileContent, getFileFromEntry, getFileTypeFromExtension, getFileDisplayType, workspaceRelativePath } from '../utils/FileUtils.js';
@@ -21,6 +22,7 @@ export class FileHandler {
     }
 
     beginSource({ workspaceId = null, preferredPath = '' } = {}) {
+        this.onXacroNotice?.();
         this.usdLoad?.abort();
         this.sourceVersion++;
         this.loadRequestId++;
@@ -47,6 +49,7 @@ export class FileHandler {
     }
 
     createLoadContext(file) {
+        this.onXacroNotice?.();
         this.usdLoad?.abort();
         this.usdLoad = null;
         return {
@@ -428,6 +431,9 @@ export class FileHandler {
             );
 
             // Notify model loaded (pass null as snapshot, let main.js create it)
+            if (!model && fileType === 'xacro') {
+                return this.showXacroSource(file, context);
+            }
             const loaded = await this.completeLoad(model, file, false, context);
 
             document.getElementById('drop-zone')?.classList.remove('show');
@@ -437,6 +443,9 @@ export class FileHandler {
 
         } catch (error) {
             if (context.requestId !== this.loadRequestId) return false;
+            if (/\.xacro$/i.test(file.name)) {
+                return this.showXacroSource(file, context, error);
+            }
             console.error('Failed to load file:', error);
             const status = document.getElementById('status-info');
             if (status) status.textContent = error.message;
@@ -454,6 +463,20 @@ export class FileHandler {
                 snapshot.parentNode.removeChild(snapshot);
             }
         }
+    }
+
+    async showXacroSource(file, context, error) {
+        // Use the same selection lifecycle to clear the previous scene, joints
+        // and inspector while keeping the actual source available for editing.
+        const model = new UnifiedRobotModel();
+        model.name = file.name;
+        model.threeObject = new THREE.Group();
+        const loaded = await this.completeLoad(model, file, false, error ? { ...context, workspaceId: null } : context);
+        if (loaded && context.requestId === this.loadRequestId) {
+            this.onXacroNotice?.(error ? 'xacroLoadError' : 'xacroSourceOnly',
+                error ? file.name + ' · ' + error.message : file.name);
+        }
+        return loaded && !error;
     }
 
     /**

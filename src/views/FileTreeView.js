@@ -3,6 +3,8 @@
  * Responsible for displaying and managing file tree structure
  */
 
+import { currentPath } from '../inspection/AssetPaths.js';
+
 export class FileTreeView {
     constructor() {
         this.availableModels = [];
@@ -207,19 +209,7 @@ export class FileTreeView {
      * Mark current active file
      */
     markActiveFile(file) {
-        this.activeFile = file;
-        document.querySelectorAll('.tree-item.selected').forEach(item => {
-            item.classList.remove('selected');
-        });
-
-        const allTreeItems = document.querySelectorAll('#model-list .tree-item');
-        const path = [...(this.fileMap || new Map())].find(([, entry]) => entry === file)?.[0];
-        allTreeItems.forEach(item => {
-            if (path && item.dataset.path === path) {
-                item.classList.add('selected');
-                item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-        });
+        this.expandAndScrollToFile(file, this.fileMap);
     }
 
     /**
@@ -229,57 +219,17 @@ export class FileTreeView {
         if (!file) return;
         this.activeFile = file;
 
-        // Find file's full path in fileMap
-        let filePath = null;
-        fileMap.forEach((f, path) => {
-            if (f === file) {
-                filePath = path;
-            }
-        });
+        const path = currentPath(file, fileMap);
+        const items = document.querySelectorAll('#model-list .tree-item[data-path]');
+        const selected = [...items].find(item => item.dataset.path === path);
+        if (!selected) return;
 
-        if (!filePath) {
-            return;
+        for (const item of items) item.classList.toggle('selected', item === selected);
+        for (let folder = selected.parentElement.closest('.tree-item.folder'); folder;
+            folder = folder.parentElement.closest('.tree-item.folder')) {
+            folder.classList.remove('collapsed');
         }
-
-        // Get all folders in path
-        const pathParts = filePath.split('/').filter(p => p);
-        const folderPaths = [];
-
-        // Build folder paths for each level
-        for (let i = 0; i < pathParts.length - 1; i++) {
-            folderPaths.push(pathParts[i]);
-        }
-
-
-        // Expand all parent folders
-        const allFolders = document.querySelectorAll('#model-list .tree-item.folder');
-        allFolders.forEach(folder => {
-            const nameSpan = folder.querySelector('.name');
-            if (nameSpan && folderPaths.includes(nameSpan.textContent)) {
-                folder.classList.remove('collapsed');
-            }
-        });
-
-        // Delay scrolling to ensure DOM is updated
-        setTimeout(() => {
-            if (this.activeFile !== file) return;
-            const allTreeItems = document.querySelectorAll('#model-list .tree-item');
-            let targetItem = null;
-
-            allTreeItems.forEach(item => {
-                if (item.dataset.path === filePath) {
-                    const parent = item.parentElement;
-                    if (parent) {
-                        targetItem = item;
-                    }
-                }
-            });
-
-            if (targetItem) {
-                targetItem.classList.add('selected');
-                targetItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-        }, 100);
+        selected.scrollIntoView({ block: 'nearest' });
     }
 
     /**
@@ -403,9 +353,18 @@ export class FileTreeView {
         return folder;
     }
 
-    /**
-     * Render file list
-     */
+    showXacroNotice(key, detail) {
+        const panel = document.getElementById('xacro-notice');
+        panel.replaceChildren();
+        panel.hidden = !key;
+        if (!key) return;
+        const message = document.createElement('span');
+        message.dataset.i18n = key;
+        message.textContent = window.i18n.t(key);
+        panel.append(message, document.createTextNode(' ' + detail));
+    }
+
+    /** Render the files inside one tree folder. */
     renderFiles(files, container) {
         files.sort((a, b) => {
             const modelExts = ['urdf', 'xacro', 'xml', 'usd', 'usda', 'usdc'];
@@ -425,6 +384,7 @@ export class FileTreeView {
                 document.querySelectorAll('.tree-item.selected').forEach(elem => {
                     elem.classList.remove('selected');
                 });
+                this.activeFile = fileInfo.file;
                 item.classList.add('selected');
                 this.onFileClick?.(fileInfo);
             });

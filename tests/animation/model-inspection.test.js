@@ -7,10 +7,20 @@ import { inspectRobotPhysics, principalMoments } from '../../src/inspection/Phys
 import { inspectMesh, inspectRobotMeshes } from '../../src/inspection/MeshStatistics.js';
 import { inspectProvenance, sha256 } from '../../src/inspection/Provenance.js';
 import { inspectModel } from '../../src/inspection/ModelChecks.js';
+import { bulkProperties, closedMeshVolume } from '../../src/inspection/SolidGeometry.js';
+import { HealthHighlights } from '../../src/renderer/HealthHighlights.js';
 import { resolveResource } from '../../src/inspection/AssetPaths.js';
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const file = (name, content) => Object.assign(new Blob([typeof content === 'string' ? content : JSON.stringify(content)]), { name });
 const inertial = (mass = 1) => ({ mass, origin: { xyz: [0, 0, 0], rpy: [0, 0, 0] }, ixx: 1, iyy: 2, izz: 3, ixy: 0, ixz: 0, iyz: 0 });
+function addStl(link, collision = false) {
+    const group = new Group();
+    group[collision ? 'isURDFCollider' : 'isURDFVisual'] = true;
+    group.urdfNode = { querySelector: selector => selector === 'geometry > mesh'
+        ? { getAttribute: () => '../meshes/housing.STL' } : null };
+    link.threeObject.add(group);
+    return group;
+}
 function robot() {
     const root = new Group();
     const links = new Map();
@@ -83,9 +93,190 @@ test('zero total mass leaves COM undefined without NaN values', () => {
 test('principal moments detect physically impossible and negative tensors, including off-diagonals', () => {
     approximately(principalMoments([[2,1,0],[1,2,0],[0,0,3]]), [1,3,3]);
     const model = robot(); model.links.get('left').inertial.izz = 9; model.links.get('right').inertial.ixx = -1;
+    for (const link of model.links.values()) addStl(link);
     const report = inspectModel(model);
     assert.ok(report.issues.some(i => i.code === 'inertiaTriangle' && i.subject === 'left'));
     assert.ok(report.issues.some(i => i.code === 'negativeInertia' && i.subject === 'right'));
+});
+
+test('mass checks use STL declarations even before meshes load and ignore virtual frames', () => {
+    const model = robot(), left = model.links.get('left'), right = model.links.get('right');
+    left.inertial = null;
+    right.inertial = null;
+    addStl(left, true);
+    const report = inspectModel(model);
+    assert.deepEqual(report.issues.filter(i => i.code === 'missingInertial').map(i => [i.link,i.severity]), [['left','error']]);
+    assert.equal(report.summary.stlLinks, 1);
+    left.inertial = { ...inertial(0), sourceValidity: { inertia: false } };
+    const codes = inspectModel(model).issues.filter(i => i.link === 'left').map(i => i.code);
+    assert.ok(codes.includes('zeroSolidMass') && codes.includes('invalidInertia'));
+    left.inertial = { ...inertial(0), sourceValidity: { explicitCOM: false } };
+    const solidIssues = inspectModel(model).issues.filter(i => i.link === 'left');
+    for (const code of ['zeroSolidMass', 'masslessInertia', 'implicitCOM']) {
+        assert.equal(solidIssues.find(i => i.code === code)?.severity, 'error', code);
+    }
+});
+
+test('a decorative mesh can be flattened on an STL link while collision and invalid scales are reported', () => {
+    const model = robot();
+    addStl(model.links.get('left'), true);
+    const link = { getAttribute: () => 'left' };
+    const files = new Map(), meshes = [];
+    for (const [role, filename, scale] of [
+        ['visual', 'ring.obj', '0.062 0.062 0.002'],
+        ['collision', 'body.stl', '1 1 1'],
+        ['collision', 'shell.stl', '1 1 0.5'],
+        ['visual', 'flat.stl', '1 0 1'],
+        ['collision', 'invalid.stl', '1 NaN 1'],
+    ]) {
+        files.set(filename, file(filename, ''));
+        meshes.push({
+            closest: selector => selector === 'link' ? link : null,
+            matches: selector => selector === role + ' > geometry > mesh',
+            hasAttribute: key => key === 'scale',
+            getAttribute: key => ({ filename, scale })[key],
+        });
+    }
+    const document = { documentElement: { children: [] }, querySelector: () => null,
+        querySelectorAll: selector => selector === 'mesh, texture' ? meshes : [] };
+    const findings = inspectModel(model, { files, document }).issues.filter(issue => issue.link === 'left');
+    assert.deepEqual(findings.map(i => [i.subject, i.code, i.severity]), [
+        ['shell.stl', 'nonuniformScale', 'warning'],
+        ['flat.stl', 'invalidScale', 'error'],
+        ['invalid.stl', 'invalidScale', 'error'],
+    ]);
+});
+
+test('bulk density uses scaled closed geometry once per link and withholds partial measurements', () => {
+    const model = robot(), link = model.links.get('left');
+    model.links.get('right').inertial = null;
+    link.inertial = inertial(0.048);
+    const group = addStl(link), collision = addStl(link, true);
+    group.scale.set(-0.01, 0.02, 0.03);
+    collision.add(new Mesh(new BoxGeometry(10,10,10)));
+    model.threeObject.updateMatrixWorld();
+    assert.equal(bulkProperties(model, link.name).volume, null);
+    group.add(new Mesh(new BoxGeometry(2,2,1).toNonIndexed()));
+    model.threeObject.updateMatrixWorld();
+    const bulk = bulkProperties(model);
+    assert.ok(Math.abs(bulk.volume - 24) < 1e-9 && Math.abs(bulk.density - 2) < 1e-9);
+    assert.deepEqual(bulkProperties(model, link.name), bulk);
+    const open = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([1,0,0,0,1,0,0,0,1],3));
+    group.add(new Mesh(open));
+    assert.deepEqual(bulkProperties(model), { volume: null, density: null });
+});
+
+test('STL bounds, inertial axes and density stay in the link frame across display scales and poses', () => {
+    const model = robot(), link = model.links.get('left');
+    const group = addStl(link);
+    group.position.set(0.2, 0, 0);
+    group.add(new Mesh(new BoxGeometry(0.12, 0.02, 0.02)));
+    link.inertial = { ...inertial(0.1296), ixx: 0.00000864, iyy: 0.00015984, izz: 0.00015984 };
+    link.inertial.origin.xyz = [0.2,0,0];
+    model.threeObject.scale.setScalar(0.01);
+    link.threeObject.rotation.y = 1.1;
+    const issues = () => inspectModel(model).issues.map(i => i.code);
+    const report = inspectModel(model);
+    assert.ok(Math.abs(report.measurements[0].densityGPerCm3 - 2.70) < 1e-5);
+    assert.ok(!issues().some(c => ['unusualDensity','comOutsideBounds','inertiaOutsideBounds'].includes(c)));
+    link.inertial.origin.rpy[2] = Math.PI / 2;
+    assert.equal(inspectModel(model).issues.find(i => i.code === 'inertiaOutsideBounds')?.severity, 'error');
+    link.inertial.origin.xyz = [0,0,0];
+    assert.equal(inspectModel(model).issues.find(i => i.code === 'comOutsideBounds')?.severity, 'error');
+    link.inertial.mass *= 100;
+    assert.equal(inspectModel(model).issues.find(i => i.code === 'unusualDensity').severity, 'info');
+    addStl(link);
+    const incomplete = inspectModel(model);
+    assert.equal(incomplete.measurements[0].boundsM, null);
+    assert.equal(incomplete.measurements[0].densityGPerCm3, null);
+    assert.ok(!incomplete.issues.some(i => ['unusualDensity','comOutsideBounds','inertiaOutsideBounds'].includes(i.code)));
+});
+
+test('solid PLA, aluminium and steel use separate density bands including gaps between materials', () => {
+    const model = robot(), link = model.links.get('left');
+    addStl(link).add(new Mesh(new BoxGeometry(1,1,1)));
+    for (const [density, note] of [[0.1,true],[1.24,false],[2.7,false],[4.5,true],[7.85,false],[50,true]]) {
+        link.inertial.mass = density * 1000;
+        const issues = inspectModel(model).issues.filter(i => i.code === 'unusualDensity');
+        assert.equal(issues.length, Number(note), String(density));
+        assert.ok(issues.every(i => i.link === 'left' && i.severity === 'info'));
+    }
+});
+
+test('collision budget sums mesh instances per link, excludes visuals and primitives, and flags missing colliders', () => {
+    const model = robot(), left = model.links.get('left'), right = model.links.get('right');
+    const triangles = n => new Mesh(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(new Float32Array(9*n), 3)));
+    const a = addStl(left, true), b = addStl(left, true);
+    a.visible = false;
+    a.add(triangles(8000)); b.add(triangles(7000));
+    const primitive = new Group(); primitive.isURDFCollider = true;
+    primitive.add(triangles(23)); left.threeObject.add(primitive);
+    const visual = new Group(); visual.isURDFVisual = true;
+    visual.add(triangles(18000)); right.threeObject.add(visual);
+    let report = inspectModel(model);
+    assert.equal(report.collision.triangles, 15000);
+    assert.equal(report.collision.overBudget, 0);
+    assert.deepEqual(report.issues.filter(i => i.code === 'missingCollision').map(i => i.link), ['right']);
+    b.add(triangles(1)); report = inspectModel(model);
+    assert.deepEqual(report.issues.filter(i => i.code === 'collisionBudget').map(i => [i.link, i.severity, i.detail]),
+        [['left', 'warning', '15,001 > 15,000']]);
+});
+
+test('manufacturer review distinguishes upstream repository identity, missing evidence and changed bytes', async () => {
+    const model = robot(), asset = file('robot.urdf','robot');
+    const manifest = file('asset.json',{ id:'flexiv.rizon4',category:'robots',entrypoints:{default:'robot.urdf'},
+        source:{repository:'https://github.com/community/flexiv_description',revision:'abc'}, files:{'robot.urdf':{sha256:await sha256(asset)}} });
+    const provenance = await inspectProvenance(asset,new Map([['robot.urdf',asset],['asset.json',manifest]]));
+    const report = () => inspectModel(model,{provenance});
+    assert.equal(report().sourceChecks[0].status, 'review');
+    assert.equal(report().issues.find(i => i.code === 'sourceReview').severity,'warning');
+    provenance.records[0].source.repository = 'git@github.com:FlexivRobotics/flexiv_description.git';
+    assert.equal(report().sourceChecks[0].status,'matched');
+    provenance.records[0].source.repository = 'https://github.com.example.org/flexivrobotics/flexiv_description';
+    assert.equal(report().sourceChecks[0].status,'review');
+    provenance.records[0].source.repository = null;
+    assert.equal(report().sourceChecks[0].status,'unknown');
+    assert.ok(!report().issues.some(i => i.code === 'sourceReview'));
+});
+
+test('a triangle mesh adds disjoint shells of either winding and subtracts a closed cavity', () => {
+    const positions = [];
+    for (const [size, offset, reverse] of [[2, 0, false], [1, 0, false], [1, 4, true]]) {
+        const box = new BoxGeometry(size, size, size).translate(offset, 0, 0).toNonIndexed();
+        const p = box.attributes.position;
+        for (let i = 0; i < p.count; i += 3) for (const j of (reverse ? [0,2,1] : [0,1,2])) {
+            positions.push(p.getX(i+j), p.getY(i+j), p.getZ(i+j));
+        }
+    }
+    const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3));
+    assert.ok(Math.abs(closedMeshVolume(geometry) - (8 - 1 + 1)) < 1e-9);
+});
+
+test('report coloring is link-local, includes collision-only solids and restores shared materials', () => {
+    const model = robot(), report = new HealthHighlights();
+    const group = addStl(model.links.get('left'), true);
+    const shared = new MeshBasicMaterial();
+    const bad = new Mesh(new BoxGeometry(), shared), good = new Mesh(bad.geometry, shared);
+    group.add(bad); group.visible = false;
+    addStl(model.links.get('right')).add(good);
+    report.setIssues([{ link: 'left', severity: 'info' }, { link: 'left', severity: 'error' }, { link: 'left', severity: 'warning' }]);
+    report.render(model, new Set(), () => {
+        assert.equal(bad.material, report.materials.error);
+        assert.equal(group.visible, true);
+        assert.equal(good.material, shared);
+    });
+    assert.equal(group.visible, false);
+    assert.equal(bad.material, shared);
+    report.setIssues([{ link: 'left', severity: 'info' }, { link: 'right', severity: 'info' },
+        { link: 'right', severity: 'warning' }, { severity: 'error', subject: 'source' }]);
+    report.render(model, new Set(), () => {
+        assert.equal(bad.material, report.materials.info);
+        assert.equal(good.material, report.materials.warning);
+    });
+    assert.equal(good.material, shared);
+    assert.equal(report.severityByLink.size, 2);
+    report.setIssues([]);
+    assert.equal(report.severityByLink.size, 0);
 });
 test('model health checks detect cycles, invalid axes, reversed limits and unknown links', () => {
     const model = robot();

@@ -475,12 +475,13 @@
         .inspector-body summary { cursor: pointer; }
         .inspector-body pre { white-space: pre-wrap; font-size: 11px; user-select: text; }
         .inspector-report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-        .inspector-issue { border-left: 3px solid var(--glass-border); padding: 8px 10px; margin: 8px 0; border-radius: 4px; background: rgba(128,128,128,.08); }
-        .inspector-error { color: #ec7777; border-color: #ec7777; }
-        .inspector-warning { color: #d9a648; border-color: #d9a648; }
-        [data-theme="light"] .inspector-error { color: #b72727; }
-        [data-theme="light"] .inspector-warning { color: #805900; }
-        .inspector-issue[role="button"] { cursor: pointer; }
+        .inspector-issue { display: block; box-sizing: border-box; width: 100%; border: 0; border-left: 3px solid currentColor; padding: 8px 10px; margin: 8px 0; border-radius: 4px; background: #302e2d; color: var(--issue-color); text-align: start; font: inherit; overflow-wrap: anywhere; }
+        .inspector-issue > * { display: block; }
+        .inspector-body p.inspector-error { color: #ec7777; }
+        .inspector-body p.inspector-warning { color: #d9a648; }
+        [data-theme="light"] .inspector-body p.inspector-error { color: #b72727; }
+        [data-theme="light"] .inspector-body p.inspector-warning { color: #805900; }
+        button.inspector-issue { cursor: pointer; }
         .inspector-issue:focus-visible { outline: 2px solid var(--accent); }
 
         #viewer-actions-bar button:disabled {

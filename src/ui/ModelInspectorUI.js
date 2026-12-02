@@ -3,7 +3,9 @@ import { inspectRobotPhysics } from '../inspection/PhysicalProperties.js';
 import { inspectProvenance } from '../inspection/Provenance.js';
 import { inspectModel } from '../inspection/ModelChecks.js';
 import { inspectRobotMeshes } from '../inspection/MeshStatistics.js';
+import { bulkProperties } from '../inspection/SolidGeometry.js';
 import { currentPath } from '../inspection/AssetPaths.js';
+import { healthColors, healthSeverities } from '../renderer/HealthHighlights.js';
 
 const words = {
     zh: {
@@ -11,7 +13,7 @@ const words = {
         massSource: '质量来源', authored: '刚体声明', colliders: '碰撞体', usdFrame: '当前姿态的参考坐标系：', usdStage: '模型坐标系', usdWarnings: 'USD 加载提示',
         physics: '查看物理属性', source: '查看来源', mesh: '面片统计', checks: '模型体检报告', close: '关闭',
         unsupported: '当前文件不支持此项检查', noModel: '请先加载模型', loading: '正在分析…', whole: 'URDF 整体', select: '选择 link / 整体',
-        pick: '也可点击模型或结构树选择 link。', mass: '质量 (kg)', subtotal: '已知质量小计 (kg)',
+        pick: '也可点击模型或结构树选择 link。', mass: '质量 (g)', subtotal: '已知质量小计 (g)', volume: '体积 (cm³)', density: '平均密度 (g/cm³)',
         knownCOM: '已知质量部分的质心 (m)', knownInertia: '已知质量部分的质心处惯量 (kg·m²)',
         com: '质心 (m)', inertia: '质心处惯量张量 (kg·m²)', origin: '质心在 link 坐标系中的位置 (m)',
         rotation: '惯性坐标系相对 link 的 RPY (rad)', linkTensor: '惯量张量 · 惯性坐标系 (kg·m²)',
@@ -33,11 +35,24 @@ const words = {
         triangles: '三角面片数', vertices: '顶点缓冲条目数', meshes: '网格实例数', bytes: '文件大小',
         meshNote: '按已加载几何体统计全部面片，不受显示开关影响。顶点未做焊接去重；STL 本身不声明长度单位。',
         summary: '检查结果', errors: '错误', warnings: '警告', info: '提示', passed: '当前检查项未发现问题。',
-        scope: '检查 URDF 结构、资源路径和已声明的物理参数，不代替动力学仿真、碰撞测试或实物验证。',
+        scope: '质量和惯量检查针对视觉或碰撞几何引用 STL 的连杆。结构和资源路径按整个 URDF 检查。',
         export: '导出 JSON 报告', refresh: '重新检查', links: 'Links', joints: 'Joints', problem: '问题', subject: '对象',
-        missingInertial: '缺少惯性参数', invalidMass: '质量缺失、非有限值或为负数', invalidOrigin: '位姿参数缺失或格式无效',
+        stlLinks: '检查惯性参数的 STL 连杆', highlightNote: '红色表示错误，棕色表示警告，白色表示提示。点击连杆条目可孤立显示。', isolateLink: '孤立显示', zeroSolidMass: 'STL 实体的质量为零',
+        collisionSummary: '碰撞检查', checkedLinks: '实体连杆', missingShapes: '缺少碰撞体', overBudget: '面数超限', pendingMeshes: '面数待确认',
+        geometryCoverage: 'STL 几何检查覆盖', envelope: '可用包络', measuredDensity: '可计算密度',
+        missingCollision: '实体连杆缺少有效的碰撞几何', collisionBudget: '单个连杆的碰撞网格超过三角面预算', unreadableMesh: '已找到网格文件，但加载失败',
+        implicitCOM: '未显式填写质心坐标，URDF 采用连杆原点，请核实',
+        comOutsideBounds: '质心超出本连杆的几何包络，请核对坐标系与单位',
+        inertiaOutsideBounds: '按声明的质量和质心，惯量超过几何包络允许的上限',
+        unusualDensity: '平均密度与常用实心材料均相差超过 25%（显示最接近材料）',
+        sourceUnknown: '缺少可核实的厂商来源', sourceReview: '所列上游与已收录的厂商仓库不同，请核实来源',
+        sourceUnpinned: '上游仓库与厂商匹配，清单未记录版本',
+        publisherSummary: '来源清单与已收录厂商仓库匹配',
+        massEvidence: '另有质量记录，记录中的质心或惯量不完整',
+        volumeNote: '优先使用视觉几何，没有视觉几何时使用碰撞几何。体积按实体求和，重叠部分会重复计入。开放网格或资源未加载时无法计算体积和密度。',
+        missingInertial: 'URDF 缺少惯性参数（质量、质心、惯量）', invalidMass: '质量缺失、非有限值或为负数', invalidOrigin: '位姿参数缺失或格式无效',
         invalidInertia: '惯量张量字段不完整或无效', nonRigidTransform: 'link 变换包含缩放或非刚体变换，无法汇总惯量',
-        negativeInertia: '惯量存在负的主惯性矩', inertiaTriangle: '主惯性矩不满足三角不等式', degenerateInertia: '正质量 link 的惯量退化',
+        negativeInertia: '惯量存在负的主惯性矩', inertiaTriangle: '主惯性矩不满足三角不等式', degenerateInertia: 'STL 实体的主惯性矩为零或接近零',
         masslessInertia: '零质量 link 声明了非零惯量', unknownLink: '关节引用了不存在的 link', multipleParents: 'link 具有多个父关节',
         invalidAxis: '关节轴无效或长度为零', unnormalizedAxis: '关节轴未归一化', missingLimits: '关节缺少有效的上下限',
         invertedLimits: '关节下限大于上限', invalidLimit: '关节速度 / 力矩限制无效', unknownMimic: 'mimic 引用了不存在的关节',
@@ -45,7 +60,7 @@ const words = {
         invalidXML: 'URDF XML 格式错误', missingResource: '资源文件缺失或路径无法解析', ambiguousResource: '资源路径匹配不唯一',
         fallbackResource: '资源通过查看器回退规则找到，请核对可移植路径',
         externalResource: '依赖外部资源，离线可移植性需要确认', invalidScale: '网格缩放无效或包含零', mirroredScale: '网格使用负缩放（镜像）',
-        nonuniformScale: '网格使用非均匀缩放，请核对几何与物理参数', noSourceXML: '没有可检查的 URDF 源文本',
+        nonuniformScale: '碰撞网格使用非均匀缩放，请确认碰撞外形符合预期', noSourceXML: '没有可检查的 URDF 源文本',
         sourceModified: '来源清单 SHA-256 校验失败',
     },
     en: {
@@ -53,7 +68,7 @@ const words = {
         massSource: 'Mass source', authored: 'Authored on body', colliders: 'Colliders', usdFrame: 'Current pose reference frame: ', usdStage: 'Model frame', usdWarnings: 'USD loader warnings',
         physics: 'Physical properties', source: 'View source', mesh: 'Mesh statistics', checks: 'Model health report', close: 'Close',
         unsupported: 'This inspection is unavailable for the current file', noModel: 'Load a model first', loading: 'Analyzing…', whole: 'Whole URDF', select: 'Select link / whole model',
-        pick: 'You can also select a link in the viewport or structure tree.', mass: 'Mass (kg)', subtotal: 'Known mass subtotal (kg)',
+        pick: 'You can also select a link in the viewport or structure tree.', mass: 'Mass (g)', subtotal: 'Known mass subtotal (g)', volume: 'Volume (cm³)', density: 'Average density (g/cm³)',
         knownCOM: 'COM of known-mass links (m)', knownInertia: 'Inertia about COM of known-mass links (kg·m²)',
         com: 'Center of mass (m)', inertia: 'Inertia about COM (kg·m²)', origin: 'COM in link frame (m)',
         rotation: 'Inertial frame RPY relative to link (rad)', linkTensor: 'Inertia · inertial frame (kg·m²)',
@@ -75,11 +90,24 @@ const words = {
         triangles: 'Triangles', vertices: 'Vertex buffer entries', meshes: 'Mesh instances', bytes: 'File size',
         meshNote: 'Counts all loaded geometry, independent of visibility. Vertices are not welded. STL files do not declare length units.',
         summary: 'Results', errors: 'Errors', warnings: 'Warnings', info: 'Notes', passed: 'No issues found by the current checks.',
-        scope: 'Checks URDF structure, resource paths and declared physical parameters. This is not a dynamics, collision or hardware validation.',
+        scope: 'Mass and inertia checks cover links with visual or collision STL meshes. Structure and resource checks cover the whole URDF.',
         export: 'Export JSON report', refresh: 'Run checks again', links: 'Links', joints: 'Joints', problem: 'Issue', subject: 'Object',
+        stlLinks: 'STL links checked for inertia', highlightNote: 'Red indicates errors, brown warnings, and white notes. Select a link issue to isolate the part.', isolateLink: 'Isolate part', zeroSolidMass: 'STL body has zero mass',
+        collisionSummary: 'Collision checks', checkedLinks: 'physical links', missingShapes: 'missing collision shapes', overBudget: 'over budget', pendingMeshes: 'triangle counts unavailable',
+        geometryCoverage: 'STL geometry coverage', envelope: 'available bounds', measuredDensity: 'available densities',
+        missingCollision: 'Physical link has no valid collision shape', collisionBudget: 'Link exceeds the collision triangle budget', unreadableMesh: 'Mesh file found but could not be loaded',
+        implicitCOM: 'COM coordinates omitted. Verify the default link origin.',
+        comOutsideBounds: 'COM lies outside the link geometry bounds. Check frames and units.',
+        inertiaOutsideBounds: 'Inertia exceeds the bounds allowed by the declared mass, COM and geometry',
+        unusualDensity: 'Bulk density differs from all common solid materials by over 25% (closest reference shown)',
+        sourceUnknown: 'Manufacturer source could not be verified', sourceReview: 'Upstream differs from the listed manufacturer repository. Review the source.',
+        sourceUnpinned: 'Manufacturer repository matches but the manifest has no revision',
+        publisherSummary: 'Manifest sources matching listed manufacturer repositories',
+        massEvidence: 'Separate mass record has incomplete COM or inertia data',
+        volumeNote: 'Volume sums visual solids, using collision geometry only where there are no visuals. Overlaps count per solid. Open or unloaded meshes have no calculated volume or density.',
         missingInertial: 'Missing inertial parameters', invalidMass: 'Missing, non-finite or negative mass', invalidOrigin: 'Invalid or missing origin values',
         invalidInertia: 'Incomplete or invalid inertia tensor', nonRigidTransform: 'Non-rigid link transform; inertia cannot be aggregated',
-        negativeInertia: 'Negative principal moment of inertia', inertiaTriangle: 'Principal moments violate the triangle inequality', degenerateInertia: 'Degenerate inertia on a positive-mass link',
+        negativeInertia: 'Negative principal moment of inertia', inertiaTriangle: 'Principal moments violate the triangle inequality', degenerateInertia: 'STL body has a zero or near-zero principal moment of inertia',
         masslessInertia: 'Non-zero inertia on a zero-mass link', unknownLink: 'Joint references an unknown link', multipleParents: 'Link has multiple parent joints',
         invalidAxis: 'Invalid or zero joint axis', unnormalizedAxis: 'Joint axis is not normalized', missingLimits: 'Missing or invalid joint bounds',
         invertedLimits: 'Joint lower limit exceeds upper limit', invalidLimit: 'Invalid effort / velocity limit', unknownMimic: 'Mimic references an unknown joint',
@@ -87,7 +115,7 @@ const words = {
         invalidXML: 'Invalid URDF XML', missingResource: 'Resource missing or path unresolved', ambiguousResource: 'Ambiguous resource path',
         fallbackResource: 'Resource resolved through viewer fallback; verify portable paths',
         externalResource: 'External resource; check offline portability', invalidScale: 'Invalid or zero mesh scale', mirroredScale: 'Negative mesh scale (mirroring)',
-        nonuniformScale: 'Non-uniform mesh scale; verify geometry and physics', noSourceXML: 'URDF source text unavailable for checks',
+        nonuniformScale: 'Non-uniform collision mesh scale. Verify the collision shape.', noSourceXML: 'URDF source text unavailable for checks',
         sourceModified: 'Source manifest SHA-256 mismatch',
     }
 };
@@ -128,7 +156,7 @@ export class ModelInspectorUI {
         this.title = node('span');
         this.close = node('button', '×');
         this.close.type = 'button';
-        this.close.addEventListener('click', () => { this.panel.style.display = 'none'; this.renderRevision++; this.watchMeshGeometry(); this.updateButtons(); });
+        this.close.addEventListener('click', () => { this.panel.style.display = 'none'; this.renderRevision++; this.setHealthHighlights(); this.watchMeshGeometry(); this.updateButtons(); });
         header.append(this.title, this.close);
         this.body = node('div', undefined, 'inspector-body');
         this.panel.append(header, this.body);
@@ -153,6 +181,7 @@ export class ModelInspectorUI {
     get visible() { return this.panel.style.display !== 'none'; }
     t(key) { return (i18n.getCurrentLanguage() === 'zh-CN' ? words.zh : words.en)[key] || key; }
     setModel(model, file, files, isMesh = false) {
+        this.setHealthHighlights();
         this.revision++;
         this.model = model;
         this.file = file;
@@ -188,6 +217,7 @@ export class ModelInspectorUI {
     }
     open(mode) {
         if (this.buttons.get(mode).disabled) return;
+        if (mode !== 'checks') this.setHealthHighlights();
         this.mode = mode;
         this.panel.style.display = 'flex';
         this.panel.style.zIndex = String(Math.max(100, ...[...document.querySelectorAll('.floating-panel')].map(p => Number(getComputedStyle(p).zIndex) || 50)) + 1);
@@ -195,14 +225,25 @@ export class ModelInspectorUI {
         this.render();
         this.watchMeshGeometry();
     }
+    setHealthHighlights(issues = []) {
+        this.sceneManager.healthHighlights.setIssues(issues);
+        this.sceneManager.redraw();
+    }
     watchMeshGeometry() {
         clearInterval(this.meshTimer);
         this.meshTimer = null;
-        if (!this.visible || this.mode !== 'mesh' || this.isMesh) return;
+        if (!this.visible || !['mesh', 'physics', 'checks'].includes(this.mode) || this.isMesh || !this.model) return;
+        this.meshSignature = JSON.stringify(inspectRobotMeshes(this.model));
+        let failures = this.model.failedMeshFiles?.size || 0;
         // Mesh callbacks can finish after modelReady; keep the open panel accurate.
         this.meshTimer = setInterval(() => {
             const signature = JSON.stringify(inspectRobotMeshes(this.model));
-            if (signature !== this.meshSignature) this.render();
+            const currentFailures = this.model.failedMeshFiles?.size || 0;
+            if (signature !== this.meshSignature || failures !== currentFailures) {
+                this.meshSignature = signature;
+                failures = currentFailures;
+                this.render();
+            }
         }, 500);
     }
     paragraph(text, kind = '') { const p = node('p', text, kind); this.body.append(p); return p; }
@@ -239,12 +280,8 @@ export class ModelInspectorUI {
                 this.body.replaceChildren();
                 if (this.mode === 'source') this.renderSource(provenance);
                 else {
-                    this.report = inspectModel(this.model, { path: currentPath(this.file, this.files), files: this.files });
-                    this.report.provenance = provenance;
-                    for (const record of [...provenance.records, ...provenance.checksums, ...provenance.components]) {
-                        if (record.status === 'modified') this.report.issues.push({ severity: 'error', code: 'sourceModified', subject: record.instance || record.path, detail: record.expected });
-                    }
-                    this.report.summary.errors = this.report.issues.filter(issue => issue.severity === 'error').length;
+                    this.report = inspectModel(this.model, { path: currentPath(this.file, this.files), files: this.files, provenance });
+                    this.setHealthHighlights(this.report.issues);
                     this.renderChecks();
                 }
             }
@@ -266,6 +303,11 @@ export class ModelInspectorUI {
         this.body.append(label);
         this.paragraph(select.disabled ? i18n.t('isolationExitHint') : this.t('pick'));
         const link = physics.links.find(l => l.name === this.selected);
+        const bulk = bulkProperties(this.model, link?.name);
+        const showBulk = () => {
+            this.field('volume', bulk.volume == null ? this.t('unavailable') : format(bulk.volume));
+            this.field('density', bulk.density == null ? this.t('unavailable') : format(bulk.density));
+        };
         if (link) {
             const body = this.model.links.get(link.name)?.userData.usdBody;
             if (body) {
@@ -273,16 +315,18 @@ export class ModelInspectorUI {
                 this.field('massSource', body.mass ? this.t(body.mass.source) : this.t('unavailable'));
                 this.field('colliders', body.colliders.join(', ') || '—');
             }
-            this.field('mass', link.mass === null ? this.t('unavailable') : format(link.mass));
+            this.field('mass', link.mass === null ? this.t('unavailable') : format(link.mass * 1000));
+            showBulk();
             this.field('origin', link.origin?.map(format).join(', ') || this.t('unavailable'));
             this.field('rotation', link.rpy?.map(format).join(', ') || this.t('unavailable'));
             this.tensor('linkTensor', link.inertia);
             this.field('rootCOM', link.rootCOM?.map(format).join(', ') || this.t('unavailable'));
             this.tensor('rootTensor', link.rootInertia);
-            for (const issue of link.issues) this.paragraph(this.t(issue), 'inspector-warning');
+            for (const issue of link.issues) this.paragraph(this.t(issue), 'inspector-error');
         } else {
             this.paragraph(this.model.usd ? this.t('usdFrame') + (physics.frame || this.t('usdStage')) : this.t('currentFrame') + physics.frame);
-            this.field(physics.massComplete ? 'mass' : 'subtotal', format(physics.mass));
+            this.field(physics.massComplete ? 'mass' : 'subtotal', format(physics.mass * 1000));
+            showBulk();
             this.field(physics.massComplete ? 'com' : 'knownCOM', physics.com?.map(format).join(', ') || this.t('unavailable'));
             this.tensor(physics.massComplete ? 'inertia' : 'knownInertia', physics.massComplete ? physics.inertia : physics.knownInertia);
             if (!physics.massComplete || !physics.comComplete || !physics.inertiaComplete) this.paragraph(this.t('partial'), 'inspector-warning');
@@ -297,6 +341,7 @@ export class ModelInspectorUI {
                 }
             }
         }
+        this.paragraph(this.t('volumeNote'));
         this.paragraph(this.t(this.model.usd ? 'usdDeclared' : 'declared'));
     }
     renderMesh() {
@@ -398,6 +443,12 @@ export class ModelInspectorUI {
         const report = this.report;
         this.field('file', report.path);
         this.paragraph(this.t('scope'));
+        this.field('stlLinks', String(report.summary.stlLinks));
+        const coverage = report.measurements, collision = report.collision;
+        this.field('geometryCoverage', `${this.t('envelope')} ${coverage.filter(m => m.boundsM).length}/${coverage.length} · ${this.t('measuredDensity')} ${coverage.filter(m => m.densityGPerCm3 !== null).length}/${coverage.length}`);
+        this.field('collisionSummary', `${collision.checkedLinks} ${this.t('checkedLinks')} · ${this.t('missingShapes')} ${collision.missing} · ${this.t('overBudget')} ${collision.overBudget} · ${this.t('pendingMeshes')} ${collision.unmeasured}`);
+        if (report.sourceChecks.length) this.field('publisherSummary', `${report.sourceChecks.filter(s => s.status === 'matched').length}/${report.sourceChecks.length}`);
+        if (this.sceneManager.healthHighlights.severityByLink.size) this.paragraph(this.t('highlightNote'));
         this.paragraph(`${this.t('links')}: ${report.summary.links} · ${this.t('joints')}: ${report.summary.joints}`);
         this.paragraph(`${this.t('errors')}: ${report.summary.errors} · ${this.t('warnings')}: ${report.summary.warnings} · ${this.t('info')}: ${report.summary.info}`);
         const actions = node('div', undefined, 'inspector-report-actions');
@@ -413,15 +464,20 @@ export class ModelInspectorUI {
         refresh.addEventListener('click', () => this.render());
         actions.append(download, refresh); this.body.append(actions);
         if (!report.issues.length) this.paragraph(this.t('passed'));
-        for (const issue of [...report.issues].sort((a, b) => ['error', 'warning', 'info'].indexOf(a.severity) - ['error', 'warning', 'info'].indexOf(b.severity))) {
-            const item = node('div', undefined, `inspector-issue inspector-${issue.severity}`);
-            item.append(node('strong', `${this.t({ error: 'errors', warning: 'warnings', info: 'info' }[issue.severity])} · ${this.t(issue.code)}`), node('div', issue.subject));
+        for (const issue of [...report.issues].sort((a, b) => healthSeverities.indexOf(a.severity) - healthSeverities.indexOf(b.severity))) {
+            const link = this.model.links.get(issue.link);
+            const item = node(link?.threeObject ? 'button' : 'div', undefined, `inspector-issue inspector-${issue.severity}`);
+            item.style.setProperty('--issue-color', healthColors[issue.severity]);
+            item.append(node('strong', `${this.t({ error: 'errors', warning: 'warnings', info: 'info' }[issue.severity])} · ${this.t(issue.code)}`), node('span', issue.subject));
             if (issue.detail) item.append(node('small', issue.detail));
-            if (this.model.links.has(issue.subject)) {
-                item.tabIndex = 0;
-                item.setAttribute('role', 'button');
-                item.addEventListener('click', () => { this.selected = issue.subject; this.open('physics'); });
-                item.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); item.click(); } });
+            if (issue.link && issue.link !== issue.subject) item.append(node('small', issue.link));
+            if (link?.threeObject) {
+                item.type = 'button';
+                item.title = `${this.t('isolateLink')} · ${link.name}`;
+                item.addEventListener('click', () => {
+                    const isolation = this.sceneManager.isolationManager;
+                    isolation.enter(isolation.findLink(link.threeObject));
+                });
             }
             this.body.append(item);
         }

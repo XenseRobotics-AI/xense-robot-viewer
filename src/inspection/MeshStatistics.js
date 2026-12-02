@@ -13,10 +13,13 @@ function meshCounts(object) {
 /** Standalone mesh statistics are captured before viewer helpers are attached. */
 export function inspectMesh(object) {
     const result = emptyCounts();
-    object.traverse(child => {
+    function visit(child) {
+        if (child.userData.isDisplayHelper) return;
         const counts = meshCounts(child);
         if (counts) addCounts(result, counts);
-    });
+        for (const nested of child.children) visit(nested);
+    }
+    visit(object);
     return result;
 }
 

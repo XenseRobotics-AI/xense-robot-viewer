@@ -67,8 +67,10 @@ test('same-name occurrences in a STEP assembly have separate selection and isola
     const original = firstMesh.material;
     const selected = isolation.findLink(firstMesh);
     assert.equal(selected.linkData, first);
-    assert.equal(isolation.enter(selected), true);
+    scene.highlightManager.highlightLink(selected, model);
     assert.equal(firstMesh.material, model.cad.highlightMaterial);
+    assert.equal(isolation.enter(selected), true);
+    assert.equal(firstMesh.material, original);
     assert.equal(secondMesh.layers.mask, 0);
     assert.equal(isolation.isSelectable(secondMesh), false);
     isolation.exit();

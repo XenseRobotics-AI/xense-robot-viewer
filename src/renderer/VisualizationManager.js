@@ -877,12 +877,14 @@ export class VisualizationManager {
      * @param {number} index - Optional index for logging
      */
     static setMeshTransparency(mesh, shouldBeTransparent, index = -1) {
-        if (!mesh.material) {
+        // A hovered mesh will return to its own material as soon as it is isolated.
+        const displayMaterial = mesh.__origMaterial || mesh.material;
+        if (!displayMaterial) {
             return;
         }
 
         // Handle material array case
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const materials = Array.isArray(displayMaterial) ? displayMaterial : [displayMaterial];
 
         materials.forEach(material => {
             // Save original material info (if not already saved)

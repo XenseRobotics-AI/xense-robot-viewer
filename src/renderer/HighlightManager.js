@@ -39,8 +39,8 @@ export class HighlightManager {
         this.currentHighlightedLink = link;
         this.sceneManager.emit('linkSelected', link);
 
-        // Highlight all meshes of the link (including child links connected via fixed joints)
-        if (link.threeObject) {
+        // Isolation pins the inspector. The isolated part keeps its current display materials.
+        if (link.threeObject && !isolated) {
             this.highlightLinkGeometry(link.threeObject, currentModel);
         }
 

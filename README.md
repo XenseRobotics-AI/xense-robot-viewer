@@ -139,7 +139,7 @@ On localhost, open the asset folder and select a USD in the file tree. Click **N
 
 Hovering over a link connected to the model's base entirely through fixed joints shows the actual base link and its information. The joint line retains the hovered link's name as `Part: <name>`. A movable ancestor keeps hover information local to the hovered link, and isolated inspection always reports the isolated link.
 
-Ctrl + click a part in the 3D viewport to isolate that link and lock the physical-properties, mesh-statistics, and hover information to it. The status banner shows the isolated part and an exit button. Ctrl + click empty viewport space to restore the complete model; ordinary hovering and clicking empty space keep isolation active. Loading another model or starting physics simulation exits isolation.
+Ctrl + click a part in the 3D viewport to isolate that link and lock the physical-properties, mesh-statistics, and hover information to it. The part keeps its colors, transparency, and enabled overlays, including its center of mass and axes. You can toggle overlays while isolated. Ctrl + click empty viewport space or use **Exit isolation** to restore the complete model. Loading another model or starting physics simulation exits isolation.
 
 The **Marker size** slider adjusts coordinate axes, joint arrows (including their rotation indicators), and center-of-mass markers together. It defaults to 50%, ranges from 10% to 100% of the previous marker dimensions, and updates existing and newly created helpers. Collision geometry and inertia boxes retain their physical dimensions.
 

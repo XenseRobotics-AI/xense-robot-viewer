@@ -103,6 +103,55 @@ test('hover, unhover, and clear requests cannot change the isolated selection', 
     assert.equal(manager.highlightManager.currentHighlightedLink.name, 'base');
 });
 
+test('isolation releases the hover tint and preserves visual materials, transparency and enabled helpers', () => {
+    const { manager, model, links } = fixture();
+    const arm = links[1];
+    const shell = new THREE.MeshPhongMaterial({ color: 0x374858, map: new THREE.Texture() });
+    const label = new THREE.MeshPhongMaterial({ color: 0xaabbcc, transparent: true, opacity: 0.8 });
+    const surfaces = arm.mesh.material = [shell, label];
+    manager.visualizationManager = new VisualizationManager(manager);
+    manager.visualizationManager.visualMeshes = [arm.mesh];
+    const axes = manager.axesManager.createLinkAxes(arm, arm.name);
+    manager.axesManager.showAllAxes();
+    const position = new THREE.Vector3(0.04, 0, 0);
+    const inertia = manager.inertialVisualization;
+    inertia.createCOMMarker(model, arm, position);
+    inertia.toggleCenterOfMass(true, model);
+    inertia.createInertiaEllipsoid(model, arm, position, { mass: 1, ixx: 0.01, iyy: 0.01, izz: 0.01, ixy: 0, ixz: 0, iyz: 0 });
+    const box = inertia.inertiaEllipsoids[0];
+    const marker = inertia.comMarkers[0];
+    const helpers = [...axes.children, ...marker.children, box];
+    const materials = helpers.map(mesh => mesh.material);
+
+    manager.highlightManager.highlightLink(arm, model);
+    assert.equal(arm.mesh.material, manager.highlightManager.highlightMaterial);
+    manager.updateVisualTransparency();
+    manager.isolationManager.enter(arm);
+    manager.highlightManager.highlightLink(arm, model);
+    assert.equal(arm.mesh.material, surfaces);
+    assert.equal(shell.opacity, 0.5);
+    assert.equal(label.opacity, 0.5);
+    assert.equal(axes.visible, true);
+    assert.equal(marker.visible, true);
+    assert.equal(box.visible, false);
+    helpers.forEach((mesh, i) => {
+        assert.equal(mesh.material, materials[i]);
+        assert.equal(mesh.layers.mask, 1);
+    });
+
+    manager.axesManager.hideAllAxes();
+    inertia.toggleCenterOfMass(false, model);
+    inertia.toggleInertia(true, model);
+    manager.updateVisualTransparency();
+    manager.isolationManager.exit();
+    assert.equal(arm.mesh.material, surfaces);
+    assert.equal(shell.opacity, 1);
+    assert.equal(label.opacity, 0.8);
+    assert.equal(axes.visible, false);
+    assert.equal(marker.visible, false);
+    assert.equal(box.visible, true);
+});
+
 test('exit restores original layers and retains display toggles made during isolation', () => {
     const { manager, links } = fixture();
     links[0].mesh.layers.set(3);

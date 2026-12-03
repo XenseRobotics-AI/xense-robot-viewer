@@ -6,6 +6,7 @@ import { inspectRobotMeshes } from '../inspection/MeshStatistics.js';
 import { bulkProperties } from '../inspection/SolidGeometry.js';
 import { currentPath } from '../inspection/AssetPaths.js';
 import { healthColors, healthSeverities } from '../renderer/HealthHighlights.js';
+import { SimReadyPanel } from './SimReadyPanel.js';
 
 const words = {
     zh: {
@@ -137,7 +138,10 @@ export class ModelInspectorUI {
         this.selected = '';
         this.buttons = new Map();
         const bar = document.getElementById('viewer-actions-bar');
-        for (const mode of ['physics', 'source', 'mesh', 'checks']) {
+        this.simReady = new SimReadyPanel(() => {
+            if (this.mode === 'simready' && this.visible) this.render();
+        });
+        for (const mode of ['physics', 'source', 'mesh', 'checks', 'simready']) {
             const button = node('button', '', 'tool-button');
             button.type = 'button';
             button.id = `inspect-${mode}-btn`;
@@ -187,7 +191,10 @@ export class ModelInspectorUI {
         this.refreshLanguage();
     }
     get visible() { return this.panel.style.display !== 'none'; }
-    t(key) { return (i18n.getCurrentLanguage() === 'zh-CN' ? words.zh : words.en)[key] || key; }
+    t(key) {
+        if (key === 'simready') return 'NVIDIA SimReady';
+        return (i18n.getCurrentLanguage() === 'zh-CN' ? words.zh : words.en)[key] || key;
+    }
     setModel(model, file, files, isMesh = false) {
         this.clearIssueSelection();
         this.setHealthHighlights();
@@ -199,6 +206,8 @@ export class ModelInspectorUI {
         this.selected = '';
         this.sourcePromise = null;
         this.report = null;
+        const selectedUsd = /\.usd[acz]?$/i.test(file?.name || '') ? file : null;
+        this.simReady.reset(selectedUsd, selectedUsd ? currentPath(file, this.files) : '');
         this.updateButtons();
         if (this.visible) {
             if (this.buttons.get(this.mode).disabled) this.panel.style.display = 'none';
@@ -212,6 +221,7 @@ export class ModelInspectorUI {
         for (const [mode, button] of this.buttons) {
             const usdPhysics = mode === 'physics' && !!this.model?.usd && this.model.links.size > 0;
             button.disabled = mode === 'source' ? !this.file : mode === 'mesh' ? !(this.model?.meshStatistics || robot) : !(robot || usdPhysics);
+            if (mode === 'simready') button.disabled = false;
             button.title = button.disabled ? this.t(this.file ? 'unsupported' : 'noModel') : this.t(mode);
             button.classList.toggle('active', this.visible && mode === this.mode);
             button.setAttribute('aria-expanded', String(this.visible && mode === this.mode));
@@ -231,6 +241,7 @@ export class ModelInspectorUI {
             this.setHealthHighlights();
         }
         this.mode = mode;
+        if (mode === 'simready') this.simReady.connect();
         this.panel.style.display = 'flex';
         this.panel.style.zIndex = String(Math.max(100, ...[...document.querySelectorAll('.floating-panel')].map(p => Number(getComputedStyle(p).zIndex) || 50)) + 1);
         this.updateButtons();
@@ -321,6 +332,7 @@ export class ModelInspectorUI {
         try {
             if (this.mode === 'physics') this.renderPhysics();
             else if (this.mode === 'mesh') this.renderMesh();
+            else if (this.mode === 'simready') this.simReady.render(this.body, this.file);
             else {
                 this.paragraph(this.t('loading'));
                 const provenance = await this.sourceData();

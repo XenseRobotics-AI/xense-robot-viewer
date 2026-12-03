@@ -135,7 +135,7 @@ Direct reopening requires the File System Access API in a secure context, such a
 
 For a robot with collision geometry, **Shift + click Collision** to overlay a cyan wireframe on the visual model. Use **Ctrl + click** on a part to inspect the fit in isolation. Click **Compare collisions** to exit the overlay. Selecting a centre-of-mass or inertia envelope error in the health report isolates its link and shows the available geometric evidence at the current pose.
 
-For NVIDIA SimReady checks on USD assets, run NVIDIA’s versioned validator separately and open its HTML report. The Chinese guide includes the tested command for a robot body or gripper. [SimReady instructions](docs/usage.zh-CN.md#使用-nvidia-simready-检查-usd)
+On localhost, open the asset folder and select a USD in the file tree. Click **NVIDIA SimReady** next to **Model health report**, choose **Robot-Body** or **Robot-Gripper**, then click **Run official checks**. The viewer matches the selected path and file contents before running the official 4.0.0 profile on the original package. If it asks for the original file, enter its absolute path. Expand a rule to see NVIDIA’s diagnostic and prim path. **Open latest report** identifies the asset from the last run. Static deployments can import an official JSON report. [Installation and usage](docs/usage.zh-CN.md#使用-nvidia-simready-检查-usd)
 
 Hovering over a link connected to the model's base entirely through fixed joints shows the actual base link and its information. The joint line retains the hovered link's name as `Part: <name>`. A movable ancestor keeps hover information local to the hovered link, and isolated inspection always reports the isolated link.
 

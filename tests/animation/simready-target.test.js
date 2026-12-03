@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { resolveUsdTarget } from '../../server/simready.js';
+
+test('SimReady checks the selected package and requires a specific path for ambiguous copies', async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'simready-selection-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const roots = ['work', 'downloads'].map(name => path.join(root, name));
+    const relativePath = 'robots/v2/hand.usda';
+    const contents = '#usda 1.0\n';
+    const selected = { relativePath, size: Buffer.byteLength(contents), sha256: createHash('sha256').update(contents).digest('hex') };
+    const first = path.join(roots[0], relativePath);
+    const copy = path.join(roots[1], relativePath);
+    const otherVersion = path.join(roots[0], 'robots/v1/hand.usda');
+    for (const file of [otherVersion, first, copy]) await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(otherVersion, contents);
+    await assert.rejects(resolveUsdTarget({ selected }, roots), /selectionNotFound/);
+    await writeFile(first, contents);
+    await writeFile(copy, contents.replace('1.0', '2.0'));
+    assert.equal(await resolveUsdTarget({ selected }, [...roots, path.join(roots[0], 'robots')]), first);
+    await assert.rejects(resolveUsdTarget({ selected, path: copy }, roots), /selectionMismatch/);
+    await writeFile(copy, contents);
+    await assert.rejects(resolveUsdTarget({ selected }, roots), /ambiguousSelection/);
+    assert.equal(await resolveUsdTarget({ selected, path: copy }, roots), copy);
+    assert.equal(await resolveUsdTarget({ path: first }, roots), first);
+    await assert.rejects(resolveUsdTarget({ selected: { ...selected, relativePath: '../hand.usda' } }, roots), /invalidSelection/);
+});

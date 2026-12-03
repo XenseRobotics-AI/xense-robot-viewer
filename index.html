@@ -468,6 +468,13 @@
         .inspector-selector { display: grid; gap: 6px; }
         .inspector-selector select { width: 100%; padding: 7px; border-radius: 7px; border: 1px solid var(--glass-border); background: var(--glass-bg); color: var(--text-primary); }
         .inspector-selector option { color: #222; background: #fff; }
+        #model-inspector-panel .inspector-selector input[type=text] {
+            width: 100%; box-sizing: border-box; padding: 7px; border-radius: 7px;
+            border: 1px solid var(--glass-border); background: var(--glass-bg); color: var(--text-primary);
+        }
+        .simready-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 9px 0; }
+        #model-inspector-panel details { margin: 6px 0; }
+        #model-inspector-panel summary { cursor: pointer; }
         .inspector-tensor { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
         .inspector-tensor td { border: 1px solid var(--glass-border); padding: 5px; text-align: right; }
         .inspector-link { display: block; text-align: left; background: transparent; color: var(--accent); border: 0; padding: 5px 0; cursor: pointer; overflow-wrap: anywhere; }

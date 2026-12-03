@@ -6,6 +6,7 @@
 
 ### Added
 
+- 在「模型体检报告」右侧新增「NVIDIA SimReady」。本机可对 USD 运行官方整机或夹爪规范，展开规则诊断、查看最近报告、导入或下载官方 JSON。
 - 将 Xense 分支变基到上游 v1.5.1（`80047f4`）。新增 MJCF 闭链联动与 `<attach>` 装配、六向视角和移动端布局，并合入 `fromto` 几何朝向修复。上次打开记录和 Xense 默认工位继续优先，普通 MJCF 文件夹优先打开机器人 XML。[上游版本](https://github.com/fan-ziqi/robot_viewer/releases/tag/v1.5.1)
 - STEP / STP 装配支持点选实例、孤立与恢复、按毫米查看装配及零件的三轴尺寸，并可沿 X、Y、Z 移动剖切面。OpenCascade 在首次打开 CAD 时按需加载。
 - Shift 点击“碰撞”可叠加青色碰撞线框。点击体检条目可在孤立零件上查看相应的几何包络、已声明质心与可定位的异常惯量轴。
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- 已选中 USD 时，SimReady 的「运行官方检查」可直接启动。面板显示所选路径和运行状态，定位失败或遇到同一文件的多个副本时可手动指定原文件。
 - 加载 Xacro 时保留所点击的文件、编辑器与来源路径，并在仅能查看源码时清除上一个模型。小尺寸相机零件自动适配视图时可完整显示。
 - 纯坐标系连杆跳过实体惯性检查。装饰网格使用各轴不同的正缩放系数时，不再触发物理警告或使整条连杆标红。
 - 修正固定平台的悬浮连杆名称和连杆自身的面片统计。开发服务器遇到原生文件监听数限制时会自动切换为轮询。[悬浮信息](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/e129674) · [面片统计](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/dfd5e28) · [文件监听](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/cb264c7)

@@ -82,13 +82,19 @@ USD 默认使用摄影棚环境光和中性色调映射，便于分辨白色零�
 
 ## 使用 NVIDIA SimReady 检查 USD
 
-需要按 NVIDIA 规范验收整机或夹爪时，在本地用官方 CLI 检查最终交付的 USD 及其引用目录。下面的命令在 Python 3.12 下使用 SimReady Foundation 2026.10.0。安装一次后即可重复检查。
+1. 在本机打开资产文件夹，在文件树中选中 USD，再点击顶部 **模型体检报告** 右侧的 **NVIDIA SimReady**。面板的 **当前 USD** 会显示所选文件的路径。
+2. 整机选 `Robot-Body`，夹爪选 `Robot-Gripper`，点击 **运行官方检查**。校验器从原文件所在位置读取外部引用和来源清单。若提示找不到文件或存在多个匹配项，在 **手动指定原文件路径** 中填写所选 USD 的绝对路径并重试。打开 URDF / Xacro 时，直接填写对应装配导出的 USD 路径。
+3. 确认结果中的资产路径和 profile，再展开规则 ID 查看官方诊断。**打开最近报告** 读取本地保存的结果，其中的资产可能与视口不同。**下载官方 JSON** 可保存原始报告。静态网页或远程站点可用 **导入官方 JSON** 查看已有结果。
+
+viewer 根据所选目录中的相对路径，在 viewer 项目目录、它的上一级目录、用户主目录和 `~/Downloads` 下定位原文件，并核对 SHA-256。若资产库位于其他位置，可在启动时指定搜索起点，例如 `SIMREADY_ASSET_ROOTS=/mnt/robot-assets pnpm dev`。直接打开单个文件时，浏览器仅提供文件名，此时可能需要手动填写路径。
+
+本机运行 `pnpm dev` 或 `pnpm preview` 时可调用校验器。首次使用可按以下命令安装 SimReady Foundation 2026.10.0。viewer 会查找项目下的 `.cache/simready-venv`、`.venv-simready` 或 PATH 中的 `simready-validate`。网页运行的最近一次结果保存为 `.cache/simready-review/latest.json`。
 
 ```bash
-python3.12 -m venv .venv-simready
-.venv-simready/bin/pip install 'simready-validate[usd]==2026.10.0' \
+python3.12 -m venv .cache/simready-venv
+.cache/simready-venv/bin/pip install 'simready-validate[usd]==2026.10.0' \
   'simready-foundation-tier-core==2026.10.0' 'simready-foundation-tier-newton==2026.10.0'
-.venv-simready/bin/simready-validate --profile Robot-Body --version 4.0.0 \
+.cache/simready-venv/bin/simready-validate --profile Robot-Body --version 4.0.0 \
   --output results.json --output-html results.html /absolute/path/to/robot.usd
 ```
 

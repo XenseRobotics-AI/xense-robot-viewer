@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { readFileSync, watch } from 'fs';
+import { simReadyPlugin } from './server/simready.js';
 
 // Read package.json to get version number
 const packageJson = JSON.parse(readFileSync('./package.json', 'utf-8'));
@@ -40,6 +41,7 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     versionPlugin(),
+    simReadyPlugin(),
     {
       name: 'viewer-third-party-notices',
       generateBundle() {
@@ -74,7 +76,8 @@ export default defineConfig(({ command }) => ({
   server: {
     port: 3000,
     open: true,
-    watch: command === 'serve' ? devWatchOptions() : undefined,
+    watch: command === 'serve' ? { ...devWatchOptions(), ignored: ['**/.cache/simready-*/**', '**/.venv-simready/**'] } : undefined,
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.cache/simready-*/**', '**/.venv-simready/**'] },
     hmr: {
       overlay: false
     },

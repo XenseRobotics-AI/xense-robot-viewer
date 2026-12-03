@@ -331,10 +331,15 @@ export class FileHandler {
         if (models.length === 0) return loadableFiles[0];
 
         const basename = fileInfo => (fileInfo.name || '').split(/[\\/]/).pop().toLowerCase();
-        const robots = models.filter(fileInfo => !/(^|[_-])scene([_.-]|$)/i.test(basename(fileInfo)));
-        if (robots.length) models = robots;
+        const isSceneXml = name => /\.xml$/i.test(name) && /(^|[_-])scene([_.-]|$)/i.test(name);
+        // Prefer a robot XML to its scene wrapper. Mixed-format folders with only
+        // a scene XML still use the Xense workcell/scene preference below.
+        if (models.some(info => basename(info).endsWith('.xml') && !isSceneXml(basename(info)))) {
+            models = models.filter(info => !isSceneXml(basename(info)));
+        }
         const exactPreference = [
             'forward-01-flexiv-rizon4s-taccap.urdf',
+            'scene.xml',
             'robot_allcollisions.xml',
             'robot.xml',
             'robot_walk.xml'

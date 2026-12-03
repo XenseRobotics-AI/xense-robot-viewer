@@ -6,6 +6,7 @@
 
 ### Added
 
+- 将 Xense 分支变基到上游 v1.5.1（`80047f4`）。新增 MJCF 闭链联动与 `<attach>` 装配、六向视角和移动端布局，并合入 `fromto` 几何朝向修复。上次打开记录和 Xense 默认工位继续优先，普通 MJCF 文件夹优先打开机器人 XML。[上游版本](https://github.com/fan-ziqi/robot_viewer/releases/tag/v1.5.1)
 - STEP / STP 装配支持点选实例、孤立与恢复、按毫米查看装配及零件的三轴尺寸，并可沿 X、Y、Z 移动剖切面。OpenCascade 在首次打开 CAD 时按需加载。
 - Shift 点击“碰撞”可叠加青色碰撞线框。点击体检条目可在孤立零件上查看相应的几何包络、已声明质心与可定位的异常惯量轴。
 

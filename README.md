@@ -190,7 +190,7 @@ We welcome contributions from the community! Whether you're fixing bugs, adding 
 
 ## Upstream and Contributors
 
-This independent repository originates from [fan-ziqi/robot_viewer](https://github.com/fan-ziqi/robot_viewer), imported at commit `706f8133dc3979cbe6665de607f8e04b1bdc03b6`. The original commit history, author information, and version tags are preserved. This README was adapted for XenseRobotics-AI during migration.
+Xense Robot Viewer began at upstream commit `706f813`. The current integration rebases the Xense changes onto `80047f4`, the commit tagged upstream v1.5.1. It includes MJCF closed-chain posing and attachments, mobile layout, axis views and the MJCF `fromto` fixes. [Upstream repository](https://github.com/fan-ziqi/robot_viewer) · [Upstream v1.5.1](https://github.com/fan-ziqi/robot_viewer/releases/tag/v1.5.1)
 
 Thanks to the original contributors: [fan-ziqi (Ziqi Fan)](https://github.com/fan-ziqi), [Atticli](https://github.com/Atticlmr), [Jelatine](https://github.com/Jelatine), [LueApp](https://github.com/LueApp), [RobJMal](https://github.com/RobJMal), and [Shaochang TAN](https://github.com/petertheprocess).
 

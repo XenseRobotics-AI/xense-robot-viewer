@@ -48,13 +48,13 @@ export class ViewGizmo {
         // Floating panels can be moved and resized. Keep the widget in the
         // available viewport beside them without polling layout each frame.
         this.container = container;
-        this.panels = [...container.querySelectorAll('.floating-panel, #code-editor-panel')];
+        this.panels = [...container.querySelectorAll('.floating-panel, #code-editor-panel, #cad-controls')];
         if (typeof ResizeObserver !== 'undefined') {
             this.resizeObserver = new ResizeObserver(() => this.updatePosition());
             this.resizeObserver.observe(container);
             this.panelObserver = new MutationObserver(() => this.updatePosition());
             for (const panel of this.panels) {
-                this.panelObserver.observe(panel, { attributes: true, attributeFilter: ['style', 'class'] });
+                this.panelObserver.observe(panel, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
             }
         }
         this.refreshLanguage();

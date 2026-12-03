@@ -14,7 +14,7 @@ export class FileHandler {
         this.availableModels = [];
         this.currentModelFile = null;
         this.onModelLoaded = null; // Callback function
-        this.usdLoad = null;
+        this.modelLoad = null;
         this.loadRequestId = 0;
         this.sourceVersion = 0;
         this.workspaceId = null;
@@ -23,7 +23,8 @@ export class FileHandler {
 
     beginSource({ workspaceId = null, preferredPath = '' } = {}) {
         this.onXacroNotice?.();
-        this.usdLoad?.abort();
+        this.onStepNotice?.();
+        this.modelLoad?.abort();
         this.sourceVersion++;
         this.loadRequestId++;
         this.workspaceId = workspaceId;
@@ -50,8 +51,9 @@ export class FileHandler {
 
     createLoadContext(file) {
         this.onXacroNotice?.();
-        this.usdLoad?.abort();
-        this.usdLoad = null;
+        this.onStepNotice?.();
+        this.modelLoad?.abort();
+        this.modelLoad = null;
         return {
             requestId: ++this.loadRequestId, sourceVersion: this.sourceVersion, selectedAt: Date.now(),
             workspaceId: [...this.fileMap.values()].includes(file) ? this.workspaceId : null,
@@ -63,6 +65,7 @@ export class FileHandler {
         const current = () => context.requestId === this.loadRequestId && context.sourceVersion === this.sourceVersion;
         if (!current()) {
             model?.usd?.dispose();
+            model?.cad?.dispose();
             return false;
         }
         this.currentModelFile = file;
@@ -233,16 +236,13 @@ export class FileHandler {
      * Find all loadable files
      */
     async findAllLoadableFiles(files) {
-        const supportedExtensions = {
-            model: ['urdf', 'xacro', 'xml', 'usd', 'usda', 'usdc', 'usdz'],
-            mesh: ['dae', 'stl', 'obj', 'collada']
-        };
         const loadableFiles = [];
 
         const checkPromises = files.map(async (file) => {
             const ext = file.name.toLowerCase().split('.').pop();
+            const category = getFileDisplayType(ext);
 
-            if (supportedExtensions.model.includes(ext)) {
+            if (category === 'model') {
                 if (ext === 'xml') {
                     try {
                         const content = await readFileContent(file);
@@ -273,7 +273,7 @@ export class FileHandler {
                         category: 'model'
                     };
                 }
-            } else if (supportedExtensions.mesh.includes(ext)) {
+            } else if (category === 'mesh') {
                 return {
                     file: file,
                     name: file.name,
@@ -327,7 +327,7 @@ export class FileHandler {
             if (remembered) return remembered;
         }
 
-        let models = loadableFiles.filter(fileInfo => fileInfo.category === 'model');
+        let models = loadableFiles.filter(fileInfo => fileInfo.category === 'model' && fileInfo.type !== 'step');
         if (models.length === 0) return loadableFiles[0];
 
         const basename = fileInfo => (fileInfo.name || '').split(/[\\/]/).pop().toLowerCase();
@@ -362,10 +362,9 @@ export class FileHandler {
         // In-flight loaders must keep their original assets when a different folder opens.
         const sourceFiles = new Map(this.fileMap);
         if (!sourceFiles.size) sourceFiles.set(file.name, file);
+        const knownType = ModelLoaderFactory.detectFileType(file.name);
 
         try {
-            const fileName = file.name.toLowerCase();
-
             // Get the full path from fileMap
             let fullPath = file.name;
             for (const [path, f] of sourceFiles.entries()) {
@@ -375,27 +374,26 @@ export class FileHandler {
                 }
             }
 
-            // Handle USD format files (all USD formats use WASM)
-            const isUSD = fileName.endsWith('.usd') || fileName.endsWith('.usda') ||
-                         fileName.endsWith('.usdc') || fileName.endsWith('.usdz');
-            if (isUSD) {
-                this.usdLoad = new AbortController();
+            // USD and STEP loaders read the original file bytes.
+            if (knownType === 'usd' || knownType === 'step') {
+                this.modelLoad = new AbortController();
+                if (knownType === 'step') this.onStepNotice?.('stepLoading', file.name);
                 if (this.fileMap.size === 0) {
                     this.fileMap.set(file.name, file);
                 }
 
-                // USD files need File object passed
-                if (context.requestId !== this.loadRequestId) return false;
                 const model = await ModelLoaderFactory.loadModel(
-                    'usd',
+                    knownType,
                     null,
                     fullPath,
                     sourceFiles,
                     file,
-                    { signal: this.usdLoad?.signal }
+                    { signal: this.modelLoad.signal }
                 );
 
                 const loaded = await this.completeLoad(model, file, false, context);
+                if (!loaded) return false;
+                if (knownType === 'step') this.onStepNotice?.();
                 document.getElementById('drop-zone')?.classList.remove('show');
                 document.getElementById('drop-zone')?.classList.remove('drag-over');
                 return loaded;
@@ -443,6 +441,7 @@ export class FileHandler {
 
         } catch (error) {
             if (context.requestId !== this.loadRequestId) return false;
+            if (knownType === 'step') this.onStepNotice?.('stepLoadError', file.name);
             if (/\.xacro$/i.test(file.name)) {
                 return this.showXacroSource(file, context, error);
             }

@@ -6,6 +6,9 @@
 
 ### Added
 
+- STEP / STP 装配支持点选实例、孤立与恢复、按毫米查看装配及零件的三轴尺寸，并可沿 X、Y、Z 移动剖切面。OpenCascade 在首次打开 CAD 时按需加载。
+- Shift 点击“碰撞”可叠加青色碰撞线框。点击体检条目可在孤立零件上查看相应的几何包络、已声明质心与可定位的异常惯量轴。
+
 - 可在主视口预览 USD、USDA、USDC 和 USDZ，使用滑条或直接拖动连杆摆姿，切换关节限位，并查看刚体属性、prim 路径与引用资源。[USD 集成记录](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/aa1c45d)
 - 支持从文件树预览选中的 Xacro 零件或装配。查看器按 ROS 包和相对路径解析引用，带默认参数的独立零件可直接生成模型。只含材质或缺少必要参数时，显示所选文件的源码与说明。[Xacro 预览记录](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/e5dd395)
 - 物理属性面板显示质量（g）、闭合实体体积（cm³）和平均密度（g/cm³）。新增实心 PLA、6061-T6 铝和 Q235 钢的密度参考。

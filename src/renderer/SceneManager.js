@@ -9,6 +9,7 @@ import { ConstraintManager } from './ConstraintManager.js';
 import { CoordinateAxesManager } from './CoordinateAxesManager.js';
 import { HighlightManager } from './HighlightManager.js';
 import { HealthHighlights } from './HealthHighlights.js';
+import { createHealthEvidence } from './HealthEvidence.js';
 import { MeasurementManager } from './MeasurementManager.js';
 import { PartIsolationManager } from './PartIsolationManager.js';
 import { DEFAULT_HELPER_SCALE, normalizeHelperScale, scaleDisplayHelper } from '../utils/HelperDisplayScale.js';
@@ -99,6 +100,11 @@ export class SceneManager {
         this.healthHighlights = new HealthHighlights();
         this.isolationManager = new PartIsolationManager(this);
         this.measurementManager = new MeasurementManager(this);
+        this.collisionComparison = false;
+        this.collisionComparisonMaterial = new THREE.MeshBasicMaterial({
+            color: 0x39dcff, wireframe: true, transparent: true, opacity: 0.72,
+            depthTest: false, depthWrite: false, toneMapped: false
+        });
 
         // Current model
         this.currentModel = null;
@@ -141,11 +147,12 @@ export class SceneManager {
         }
         // Render immediately (for scenes requiring immediate update)
         this.isolationManager?.apply();
+        const draw = () => this.renderer.render(this.scene, this.camera);
+        const drawModel = this.collisionComparison ? () => this.renderCollisionComparison(draw) : draw;
         if (this.healthHighlights?.severityByLink.size) {
-            this.healthHighlights.render(this.currentModel, this.visualizationManager.hiddenLinks,
-                () => this.renderer.render(this.scene, this.camera));
+            this.healthHighlights.render(this.currentModel, this.visualizationManager.hiddenLinks, drawModel);
         } else {
-            this.renderer.render(this.scene, this.camera);
+            drawModel();
         }
         this.viewGizmo?.update();
         this._dirty = false;
@@ -160,6 +167,53 @@ export class SceneManager {
             return false;
         }
         return this.render();
+    }
+
+    setCollisionComparison(enabled) {
+        const next = !!(enabled && this.currentModel?.threeObject?.visible && this.visualizationManager.colliders.length);
+        if (this.collisionComparison === next) return;
+        this.collisionComparison = next;
+        this.emit('collisionComparisonChanged', next);
+        this.redraw();
+    }
+
+    renderCollisionComparison(draw) {
+        const { colliders, collisionMeshes, hiddenLinks } = this.visualizationManager;
+        const previousVisibility = colliders.map(group => group.visible);
+        const previousStyle = collisionMeshes.map(mesh => [mesh.visible, mesh.material, mesh.renderOrder]);
+        try {
+            for (const group of colliders) group.visible = !hiddenLinks.has(this.isolationManager.findLink(group)?.name);
+            for (const mesh of collisionMeshes) {
+                mesh.visible = true;
+                mesh.material = this.collisionComparisonMaterial;
+                mesh.renderOrder = 20;
+            }
+            draw();
+        } finally {
+            colliders.forEach((group, i) => { group.visible = previousVisibility[i]; });
+            collisionMeshes.forEach((mesh, i) => { [mesh.visible, mesh.material, mesh.renderOrder] = previousStyle[i]; });
+        }
+    }
+
+    showHealthEvidence(link, issue, report) {
+        this.clearHealthEvidence();
+        this.healthEvidence = createHealthEvidence(link, issue, report);
+        if (this.healthEvidence) {
+            link.threeObject.add(this.healthEvidence);
+            this.redraw();
+        }
+    }
+
+    clearHealthEvidence() {
+        if (!this.healthEvidence) return;
+        this.healthEvidence.removeFromParent();
+        for (const object of this.healthEvidence.children) {
+            this.isolationManager.savedLayers.delete(object);
+            object.geometry.dispose();
+            object.material.dispose();
+        }
+        this.healthEvidence = null;
+        this.redraw();
     }
 
     // ==================== Model Management ====================
@@ -183,7 +237,7 @@ export class SceneManager {
         // Check if single mesh model (no joints)
         const isSingleMesh = !model.joints || model.joints.size === 0;
 
-        if (isSingleMesh && !model.usd) {
+        if (isSingleMesh && !model.usd && !model.cad) {
             // Single mesh file: add directly to scene, no world rotation
             // DAE file's ColladaLoader already handles Z-up to Y-up conversion
             this.scene.add(model.threeObject);
@@ -209,6 +263,14 @@ export class SceneManager {
 
         // Extract visual and collision bodies
         this.visualizationManager.extractVisualAndCollision(model);
+
+        if (model.cad) {
+            this.renderer.localClippingEnabled = true;
+            for (const mesh of model.cad.meshes) mesh.visible = true;
+            this.updateEnvironment(false);
+            this.finishSynchronousModel(model);
+            return;
+        }
 
         // Calculate model size for dynamic axis adjustment
         let modelSize = 1.0; // Default value
@@ -263,23 +325,14 @@ export class SceneManager {
         this.updateEnvironment(false);
 
         if (isSingleMesh || model.usd) {
-            // Single mesh: synchronous loading, delay camera adjustment to keep snapshot occlusion
-            // Use requestAnimationFrame to ensure rendering completes
-            requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    if (this.currentModel !== model) return;
-                    this.updateEnvironment(true);
-
-                    // Trigger model ready event
-                    this.emit('modelReady', model);
-                });
-            });
+            this.finishSynchronousModel(model);
         } else {
             // URDF/MJCF model: mesh files are loaded asynchronously, need to delay
             // Multiple extractions to catch meshes loaded at different times
             setTimeout(() => {
                 if (this.currentModel !== model) return;
                 this.visualizationManager.extractVisualAndCollision(model);
+                if (this.collisionComparison) this.redraw();
             }, 100);
 
             setTimeout(() => {
@@ -292,11 +345,23 @@ export class SceneManager {
             setTimeout(() => {
                 if (this.currentModel !== model) return;
                 this.visualizationManager.extractVisualAndCollision(model);
+                if (this.collisionComparison) this.redraw();
             }, 2500);
         }
     }
 
+    finishSynchronousModel(model) {
+        // Keep the previous frame's snapshot over the canvas through the camera fit.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (this.currentModel !== model) return;
+            this.updateEnvironment(true);
+            this.emit('modelReady', model);
+        }));
+    }
+
     removeModel(model) {
+        this.setCollisionComparison(false);
+        this.clearHealthEvidence();
         this.healthHighlights.setIssues([]);
         this.isolationManager.exit();
         if (model && model.threeObject && model.threeObject.parent) {
@@ -320,6 +385,10 @@ export class SceneManager {
         if (model?.usd) {
             this.environmentManager.clearUsdLighting(this.renderer);
             model.usd.dispose();
+        }
+        if (model?.cad) {
+            this.renderer.localClippingEnabled = false;
+            model.cad.dispose();
         }
         this.currentModel = null;
     }
@@ -348,6 +417,7 @@ export class SceneManager {
             // framing, hidden collision bodies and helper axes must not count.
             let current = child;
             while (current) {
+                if (current === this.healthEvidence) return;
                 if (!current.visible || current.userData?.excludeFromBounds) {
                     hasExcludedGeometry = hasExcludedGeometry ||
                         !!current.userData?.excludeFromBounds;
@@ -583,6 +653,7 @@ export class SceneManager {
 
         // Ensure matrix update
         this.world.updateMatrixWorld(true);
+        this.currentModel?.cad?.section.updateWorldPlane();
 
         // Trigger render immediately to show coordinate system change
         this.redraw();

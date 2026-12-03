@@ -4,6 +4,7 @@
  */
 
 import { currentPath } from '../inspection/AssetPaths.js';
+import { getFileDisplayType } from '../utils/FileUtils.js';
 
 export class FileTreeView {
     constructor() {
@@ -61,7 +62,7 @@ export class FileTreeView {
 
         // First line: drag and drop hint
         const line1 = document.createElement('div');
-        line1.textContent = window.i18n?.t('dropHint') || 'Drag and drop robot model files or folders anywhere';
+        line1.textContent = window.i18n?.t('dropHint') || 'Drag and drop model files or folders anywhere';
         line1.setAttribute('data-i18n', 'dropHint');
 
         // Second line: or click button
@@ -144,7 +145,7 @@ export class FileTreeView {
         input.style.display = 'none';
 
         if (!isFolder) {
-            input.setAttribute('accept', '.urdf,.xacro,.xml,.dae,.stl,.obj,.collada,.usd,.usda,.usdc,.usdz');
+            input.setAttribute('accept', '.urdf,.xacro,.xml,.dae,.stl,.obj,.collada,.usd,.usda,.usdc,.usdz,.step,.stp');
         }
 
         input.addEventListener('change', (e) => {
@@ -253,9 +254,7 @@ export class FileTreeView {
 
         fileMap.forEach((file, path) => {
             const ext = file.name.split('.').pop().toLowerCase();
-            const supportedExtensions = ['urdf', 'xacro', 'xml', 'dae', 'stl', 'obj', 'collada', 'usd', 'usda', 'usdc'];
-
-            if (!supportedExtensions.includes(ext)) return;
+            if (getFileDisplayType(ext) === 'file') return;
 
             // If XML file, check if it's a model file
             if (ext === 'xml' && !this.isModelXML(file.name)) {
@@ -354,7 +353,11 @@ export class FileTreeView {
     }
 
     showXacroNotice(key, detail) {
-        const panel = document.getElementById('xacro-notice');
+        this.showNotice('xacro-notice', key, detail);
+    }
+
+    showNotice(id, key, detail) {
+        const panel = document.getElementById(id);
         panel.replaceChildren();
         panel.hidden = !key;
         if (!key) return;
@@ -367,9 +370,8 @@ export class FileTreeView {
     /** Render the files inside one tree folder. */
     renderFiles(files, container) {
         files.sort((a, b) => {
-            const modelExts = ['urdf', 'xacro', 'xml', 'usd', 'usda', 'usdc'];
-            const aIsModel = modelExts.includes(a.ext);
-            const bIsModel = modelExts.includes(b.ext);
+            const aIsModel = getFileDisplayType(a.ext) === 'model';
+            const bIsModel = getFileDisplayType(b.ext) === 'model';
 
             if (aIsModel && !bIsModel) return -1;
             if (!aIsModel && bIsModel) return 1;
@@ -419,7 +421,7 @@ export class FileTreeView {
         // Add type label (e.g., URDF, XACRO, STL, etc.)
         if (name && name.includes('.')) {
             const extUpper = name.split('.').pop().toUpperCase();
-            const displayExtensions = ['URDF', 'XACRO', 'XML', 'DAE', 'STL', 'OBJ', 'USD', 'USDA', 'USDC', 'USDZ'];
+            const displayExtensions = ['URDF', 'XACRO', 'XML', 'DAE', 'STL', 'OBJ', 'USD', 'USDA', 'USDC', 'USDZ', 'STEP', 'STP'];
             if (displayExtensions.includes(extUpper)) {
                 const badge = document.createElement('span');
                 badge.className = 'type-badge';

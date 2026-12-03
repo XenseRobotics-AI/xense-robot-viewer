@@ -39,6 +39,7 @@ For your own model, choose a directory containing the entry file and its meshes,
   - **Xacro**: ROS Xacro format with macro expansion and conditional logic support
   - **MJCF**: Mujoco XML format
   - **USD**: USD, USDA, USDC and USDZ in the main viewport, with joint sliders and direct link dragging
+  - **STEP / STP**: Pick and isolate assembly parts, read dimensions in millimetres and move a section plane through the model.
 - **Robot Types**: Serial, branched and MJCF parallel mechanisms with `connect`, `weld` and joint equality constraints
 - **Visualization Tools**: Visual and collision geometry, inertia, center of mass, coordinate frames and joint axes. Marker size is adjustable from 10% to 100%.
 - **Interactive Controls**: Drag joints, pose closed mechanisms, or Ctrl + click to isolate and inspect a part.
@@ -91,6 +92,14 @@ Open the ROS package folder (or its parent) so the viewer can read its Xacro inc
 
 Selecting `_d405.urdf.xacro` previews one D405. Selecting `test_d435_multiple_cameras.urdf.xacro` previews the two cameras defined by that assembly. The file tree, editor, source inspection and recent-file history follow the selected file. For a standalone component the viewer uses its declared defaults and a temporary mounting frame when needed. A file containing only materials or requiring additional inputs opens as source with an empty 3D viewport.
 
+## Inspect a STEP assembly
+
+Drop a self-contained `.step` or `.stp` into the viewport, or select it in **Files**. Click a part, or choose its assembly path in the part list. **Isolate selected** shows that instance on its own. **Restore all** brings the assembly back. Read X × Y × Z for the assembly and selected part in millimetres along the CAD axes. These dimensions come from the tessellated geometry and are approximate for curved surfaces.
+
+Choose X, Y or Z under **Section** and move the slider to reveal the interior. Choose **Off** to restore the full surfaces. The viewer loads OpenCascade's WebAssembly importer only when opening STEP. The production build includes both upstream license files in `licenses/occt-import-js/`. [occt-import-js source](https://github.com/kovacsv/occt-import-js)
+
+Section cuts have open edges. For a multi-file CAD assembly, export a single STEP containing its parts. Parsing runs in a browser worker and selecting a different file cancels the active import.
+
 ## Open and pose a USD robot
 
 Drop a self-contained `.usd`, `.usda`, `.usdc`, or `.usdz` file into the viewer. If the stage references other layers or textures, open the asset folder and select the entry file in the file tree so the loader can resolve relative paths.
@@ -123,6 +132,10 @@ Folder identity uses `FileSystemHandle.isSameEntry`, so different directories wi
 Direct reopening requires the File System Access API in a secure context, such as a supported Chromium browser on HTTPS or localhost. Other browsers keep the file-input workflow and ask the user to select the folder again; legacy folder selections are matched only by a fingerprint of their file paths, sizes, and modification times. Browser APIs expose the folder name and internal relative paths, not the full local filesystem path such as `~/src/xense-robot-viewer`. The panel labels and tooltip make that distinction explicit. Directory enumeration skips `.git`, `.aws`, `.codex`, `.agents`, `node_modules`, `.venv`, `venv`, `__pycache__`, and `dist`.
 
 ## Model Inspection
+
+For a robot with collision geometry, **Shift + click Collision** to overlay a cyan wireframe on the visual model. Use **Ctrl + click** on a part to inspect the fit in isolation. Click **Compare collisions** to exit the overlay. Selecting a centre-of-mass or inertia envelope error in the health report isolates its link and shows the available geometric evidence at the current pose.
+
+For NVIDIA SimReady checks on USD assets, run NVIDIA’s versioned validator separately and open its HTML report. The Chinese guide includes the tested command for a robot body or gripper. [SimReady instructions](docs/usage.zh-CN.md#使用-nvidia-simready-检查-usd)
 
 Hovering over a link connected to the model's base entirely through fixed joints shows the actual base link and its information. The joint line retains the hovered link's name as `Part: <name>`. A movable ancestor keeps hover information local to the hovered link, and isolated inspection always reports the isolated link.
 

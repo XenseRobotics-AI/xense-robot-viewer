@@ -39,6 +39,9 @@ export class ModelLoaderFactory {
             case 'usdc':
             case 'usdz':
                 return 'usd';
+            case 'step':
+            case 'stp':
+                return 'step';
             default:
                 return null;
         }
@@ -127,6 +130,10 @@ export class ModelLoaderFactory {
                 return await this.loadMJCF(content, fileMap, basePath);
             case 'usd':
                 return await this.loadUSD(content, fileMap, file, options);
+            case 'step': {
+                const { StepAdapter } = await import('../adapters/StepAdapter.js');
+                return StepAdapter.load(file, options);
+            }
             default:
                 throw new Error(`Unsupported file type: ${fileType}`);
         }

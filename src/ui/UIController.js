@@ -85,19 +85,40 @@ export class UIController {
         }
 
         if (showCollisionBtn) {
-            showCollisionBtn.addEventListener('click', () => {
-                toggleButton(showCollisionBtn, (newState) => {
-                    this.sceneManager.visualizationManager.toggleCollision(newState);
+            const visualization = this.sceneManager.visualizationManager;
+            const updateCollisionButton = (comparing = this.sceneManager.collisionComparison) => {
+                const checked = comparing || visualization.showCollision;
+                showCollisionBtn.classList.toggle('active', checked);
+                showCollisionBtn.dataset.checked = String(checked);
+                showCollisionBtn.dataset.comparison = String(comparing);
+                showCollisionBtn.setAttribute('aria-pressed', String(checked));
+                const label = showCollisionBtn.firstElementChild;
+                label.dataset.i18n = comparing ? 'collisionComparison' : 'collision';
+                label.textContent = window.i18n.t(label.dataset.i18n);
+            };
+            this.sceneManager.on('collisionComparisonChanged', updateCollisionButton);
+            updateCollisionButton();
 
-                    // If MuJoCo simulation is running, also toggle its collision display
-                    const mujocoManager = window.app?.mujocoSimulationManager;
-                    if (mujocoManager && mujocoManager.hasScene()) {
-                        mujocoManager.toggleCollisionDisplay(newState);
-                    }
+            const toggleComparison = () => this.sceneManager.setCollisionComparison(!this.sceneManager.collisionComparison);
+            showCollisionBtn.addEventListener('keydown', event => {
+                if (!event.shiftKey || !['Enter', ' '].includes(event.key)) return;
+                event.preventDefault();
+                if (!event.repeat) toggleComparison();
+            });
+            showCollisionBtn.addEventListener('click', event => {
+                if (event.shiftKey || this.sceneManager.collisionComparison) {
+                    toggleComparison();
+                    return;
+                }
+                const newState = !visualization.showCollision;
+                visualization.toggleCollision(newState);
+                updateCollisionButton();
 
-                    this.sceneManager.redraw();
-                    this.sceneManager.render();
-                });
+                const mujocoManager = window.app?.mujocoSimulationManager;
+                if (mujocoManager?.hasScene()) mujocoManager.toggleCollisionDisplay(newState);
+
+                this.sceneManager.redraw();
+                this.sceneManager.render();
             });
         }
 

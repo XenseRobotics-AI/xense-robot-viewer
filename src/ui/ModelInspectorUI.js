@@ -37,7 +37,7 @@ const words = {
         summary: '检查结果', errors: '错误', warnings: '警告', info: '提示', passed: '当前检查项未发现问题。',
         scope: '质量和惯量检查针对视觉或碰撞几何引用 STL 的连杆。结构和资源路径按整个 URDF 检查。',
         export: '导出 JSON 报告', refresh: '重新检查', links: 'Links', joints: 'Joints', problem: '问题', subject: '对象',
-        stlLinks: '检查惯性参数的 STL 连杆', highlightNote: '红色表示错误，棕色表示警告，白色表示提示。点击连杆条目可孤立显示。', isolateLink: '孤立显示', zeroSolidMass: 'STL 实体的质量为零',
+        stlLinks: '检查惯性参数的 STL 连杆', highlightNote: '红色表示错误，棕色表示警告，白色表示提示。选择连杆条目可孤立连杆并查看可定位的证据。', isolateLink: '孤立显示', zeroSolidMass: 'STL 实体的质量为零',
         collisionSummary: '碰撞检查', checkedLinks: '实体连杆', missingShapes: '缺少碰撞体', overBudget: '面数超限', pendingMeshes: '面数待确认',
         geometryCoverage: 'STL 几何检查覆盖', envelope: '可用包络', measuredDensity: '可计算密度',
         missingCollision: '实体连杆缺少有效的碰撞几何', collisionBudget: '单个连杆的碰撞网格超过三角面预算', unreadableMesh: '已找到网格文件，但加载失败',
@@ -92,7 +92,7 @@ const words = {
         summary: 'Results', errors: 'Errors', warnings: 'Warnings', info: 'Notes', passed: 'No issues found by the current checks.',
         scope: 'Mass and inertia checks cover links with visual or collision STL meshes. Structure and resource checks cover the whole URDF.',
         export: 'Export JSON report', refresh: 'Run checks again', links: 'Links', joints: 'Joints', problem: 'Issue', subject: 'Object',
-        stlLinks: 'STL links checked for inertia', highlightNote: 'Red indicates errors, brown warnings, and white notes. Select a link issue to isolate the part.', isolateLink: 'Isolate part', zeroSolidMass: 'STL body has zero mass',
+        stlLinks: 'STL links checked for inertia', highlightNote: 'Red indicates errors, brown warnings, and white notes. Select a link issue to isolate the part and see any evidence that can be located.', isolateLink: 'Isolate part', zeroSolidMass: 'STL body has zero mass',
         collisionSummary: 'Collision checks', checkedLinks: 'physical links', missingShapes: 'missing collision shapes', overBudget: 'over budget', pendingMeshes: 'triangle counts unavailable',
         geometryCoverage: 'STL geometry coverage', envelope: 'available bounds', measuredDensity: 'available densities',
         missingCollision: 'Physical link has no valid collision shape', collisionBudget: 'Link exceeds the collision triangle budget', unreadableMesh: 'Mesh file found but could not be loaded',
@@ -156,7 +156,14 @@ export class ModelInspectorUI {
         this.title = node('span');
         this.close = node('button', '×');
         this.close.type = 'button';
-        this.close.addEventListener('click', () => { this.panel.style.display = 'none'; this.renderRevision++; this.setHealthHighlights(); this.watchMeshGeometry(); this.updateButtons(); });
+        this.close.addEventListener('click', () => {
+            this.panel.style.display = 'none';
+            this.renderRevision++;
+            this.clearIssueSelection();
+            this.setHealthHighlights();
+            this.watchMeshGeometry();
+            this.updateButtons();
+        });
         header.append(this.title, this.close);
         this.body = node('div', undefined, 'inspector-body');
         this.panel.append(header, this.body);
@@ -168,6 +175,7 @@ export class ModelInspectorUI {
             if (this.visible && ['physics', 'mesh', 'source'].includes(this.mode)) this.render();
         });
         sceneManager.on('isolationChanged', link => {
+            if (this.issueSelection && link !== this.issueSelection.isolation) this.clearIssueSelection(false);
             if (link && this.model?.links?.has(link.name)) this.selected = link.name;
             if (this.visible && ['physics', 'mesh', 'source'].includes(this.mode)) this.render();
         });
@@ -181,6 +189,7 @@ export class ModelInspectorUI {
     get visible() { return this.panel.style.display !== 'none'; }
     t(key) { return (i18n.getCurrentLanguage() === 'zh-CN' ? words.zh : words.en)[key] || key; }
     setModel(model, file, files, isMesh = false) {
+        this.clearIssueSelection();
         this.setHealthHighlights();
         this.revision++;
         this.model = model;
@@ -217,7 +226,10 @@ export class ModelInspectorUI {
     }
     open(mode) {
         if (this.buttons.get(mode).disabled) return;
-        if (mode !== 'checks') this.setHealthHighlights();
+        if (mode !== 'checks') {
+            this.clearIssueSelection();
+            this.setHealthHighlights();
+        }
         this.mode = mode;
         this.panel.style.display = 'flex';
         this.panel.style.zIndex = String(Math.max(100, ...[...document.querySelectorAll('.floating-panel')].map(p => Number(getComputedStyle(p).zIndex) || 50)) + 1);
@@ -228,6 +240,42 @@ export class ModelInspectorUI {
     setHealthHighlights(issues = []) {
         this.sceneManager.healthHighlights.setIssues(issues);
         this.sceneManager.redraw();
+    }
+    clearIssueSelection(restoreIsolation = true) {
+        const selection = this.issueSelection;
+        if (!selection) return;
+        this.issueSelection = null;
+        selection.button.setAttribute('aria-pressed', 'false');
+        this.sceneManager.clearHealthEvidence();
+
+        const isolation = this.sceneManager.isolationManager;
+        if (!restoreIsolation || isolation.link !== selection.isolation) return;
+        const previous = selection.previous;
+        if (isolation.link !== previous) {
+            if (previous && this.sceneManager.currentModel?.links.get(previous.name)?.threeObject === previous.threeObject) {
+                isolation.enter(previous);
+            } else {
+                isolation.exit();
+            }
+        }
+        this.selected = selection.previousSelected;
+    }
+    selectIssue(issue, report, button) {
+        const key = JSON.stringify(issue);
+        const isolation = this.sceneManager.isolationManager;
+        const link = this.model.links.get(issue.link);
+        const target = link?.threeObject && isolation.findLink(link.threeObject);
+        if (!target || this.issueSelection?.key === key) {
+            this.clearIssueSelection();
+            return;
+        }
+        const previous = this.issueSelection ? this.issueSelection.previous : isolation.link;
+        const previousSelected = this.issueSelection?.previousSelected ?? this.selected;
+        this.clearIssueSelection(false);
+        if (isolation.link?.name !== target.name && !isolation.enter(target)) return;
+        this.issueSelection = { key, previous, previousSelected, isolation: isolation.link, button };
+        button.setAttribute('aria-pressed', 'true');
+        this.sceneManager.showHealthEvidence(link, issue, report);
     }
     watchMeshGeometry() {
         clearInterval(this.meshTimer);
@@ -286,7 +334,11 @@ export class ModelInspectorUI {
                 }
             }
         } catch (error) {
-            if (revision === this.revision && renderRevision === this.renderRevision) { this.body.replaceChildren(); this.paragraph(error.message, 'inspector-error'); }
+            if (revision === this.revision && renderRevision === this.renderRevision) {
+                this.clearIssueSelection();
+                this.body.replaceChildren();
+                this.paragraph(error.message, 'inspector-error');
+            }
         }
     }
     renderPhysics() {
@@ -464,22 +516,28 @@ export class ModelInspectorUI {
         refresh.addEventListener('click', () => this.render());
         actions.append(download, refresh); this.body.append(actions);
         if (!report.issues.length) this.paragraph(this.t('passed'));
+        let selected = false;
         for (const issue of [...report.issues].sort((a, b) => healthSeverities.indexOf(a.severity) - healthSeverities.indexOf(b.severity))) {
             const link = this.model.links.get(issue.link);
-            const item = node(link?.threeObject ? 'button' : 'div', undefined, `inspector-issue inspector-${issue.severity}`);
+            const item = node('button', undefined, `inspector-issue inspector-${issue.severity}`);
+            item.type = 'button';
             item.style.setProperty('--issue-color', healthColors[issue.severity]);
             item.append(node('strong', `${this.t({ error: 'errors', warning: 'warnings', info: 'info' }[issue.severity])} · ${this.t(issue.code)}`), node('span', issue.subject));
             if (issue.detail) item.append(node('small', issue.detail));
             if (issue.link && issue.link !== issue.subject) item.append(node('small', issue.link));
             if (link?.threeObject) {
-                item.type = 'button';
                 item.title = `${this.t('isolateLink')} · ${link.name}`;
-                item.addEventListener('click', () => {
-                    const isolation = this.sceneManager.isolationManager;
-                    isolation.enter(isolation.findLink(link.threeObject));
-                });
+                const active = this.issueSelection?.key === JSON.stringify(issue);
+                item.setAttribute('aria-pressed', String(active));
+                if (active) {
+                    selected = true;
+                    this.issueSelection.button = item;
+                    this.sceneManager.showHealthEvidence(link, issue, report);
+                }
             }
+            item.addEventListener('click', () => this.selectIssue(issue, report, item));
             this.body.append(item);
         }
+        if (!selected) this.clearIssueSelection();
     }
 }

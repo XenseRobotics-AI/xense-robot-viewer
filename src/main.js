@@ -24,6 +24,8 @@ import './ui/view-gizmo.css';
 import { PosePresetController } from './controllers/PosePresetController.js';
 import { PosePresetsUI } from './ui/PosePresetsUI.js';
 import { ModelInspectorUI } from './ui/ModelInspectorUI.js';
+import { CadControls } from './ui/CadControls.js';
+import './ui/cad-controls.css';
 import { WorkspaceController } from './controllers/WorkspaceController.js';
 
 // Expose d3 globally for PanelManager
@@ -142,6 +144,9 @@ class App {
             this.fileHandler.onXacroNotice = (key, detail) => {
                 this.fileTreeView?.showXacroNotice(key, detail);
             };
+            this.fileHandler.onStepNotice = (key, detail) => {
+                this.fileTreeView?.showNotice('step-notice', key, detail);
+            };
 
             this.fileHandler.onFilesLoaded = (files) => {
                 if (this.fileTreeView) {
@@ -216,6 +221,7 @@ class App {
             });
             this.posePresetsUI = new PosePresetsUI(this.posePresets);
             this.modelInspector = new ModelInspectorUI(this.sceneManager, this.poseController, this.panelManager);
+            this.cadControls = new CadControls(this.sceneManager, i18n);
 
             // Set measurement update callback
             this.sceneManager.onMeasurementUpdate = () => {
@@ -332,6 +338,7 @@ class App {
         // Check if MJCF file (show simulation controls, don't auto-start simulation)
         const fileExt = file.name.split('.').pop().toLowerCase();
         const isMJCF = fileExt === 'xml' && model?.userData?.type === 'mjcf';
+        const isCad = !!model.cad;
 
         // Clear MuJoCo simulation state when switching files
         if (this.mujocoSimulationManager && this.mujocoSimulationManager.hasScene()) {
@@ -395,13 +402,14 @@ class App {
         }
 
         this.currentModel = model;
-        this.animationWorkspace?.setModel(isMesh ? null : model, file.name);
+        this.animationWorkspace?.setModel(isMesh || isCad ? null : model, file.name);
 
         // Force render current state first (important!)
         this.sceneManager.redraw();
         this.sceneManager.render();
 
         // Create snapshot (synchronous), before addModel
+        document.getElementById('canvas-snapshot')?.remove();
         canvas = document.getElementById('canvas');
         let loadingSnapshot = null;
 
@@ -459,8 +467,8 @@ class App {
             if (loadingSnapshot && loadingSnapshot.parentNode) {
                 console.error('Model loading timeout (5000ms)');
                 removeSnapshot();
-                this.sceneManager.off('modelReady', onModelReady);
             }
+            this.sceneManager.off('modelReady', onModelReady);
         }, 5000);
 
         // Listen for model ready event
@@ -473,6 +481,7 @@ class App {
 
         // Add to scene (render in background under snapshot)
         this.sceneManager.addModel(model);
+        this.cadControls.setModel(model);
 
         // Hide drop zone
         const dropZone = document.getElementById('drop-zone');
@@ -481,7 +490,7 @@ class App {
             dropZone.classList.remove('drag-over');
         }
 
-        if (!isMesh) {
+        if (!isMesh && !isCad) {
             // Normal model
             this.sceneManager.setGroundVisible(true);
             this.jointControlsUI.setupJointControls(model);
@@ -501,7 +510,7 @@ class App {
             // Hide axes by default
             this.setAxesButtonState(false);
         } else {
-            // Mesh file
+            // Standalone geometry
             this.sceneManager.setGroundVisible(false);
 
             // Clear and hide graph
@@ -528,8 +537,7 @@ class App {
             const jointsPanel = document.getElementById('joints-panel');
             if (jointsPanel) jointsPanel.style.display = 'none';
 
-            // Mesh files show axes by default
-            this.setAxesButtonState(true);
+            this.setAxesButtonState(!isCad);
 
             // Clear editor content (mesh files don't need editing)
             if (this.codeEditorManager) {
@@ -552,7 +560,7 @@ class App {
 
         // Auto-open editor and load file (skip on reload)
         // Only robot model files (non-mesh files) are loaded into editor
-        if (!this._isReloading && !isMesh) {
+        if (!this._isReloading && !isMesh && !isCad) {
             const editorPanel = document.getElementById('code-editor-panel');
             if (editorPanel && this.codeEditorManager) {
                 // Keep the mobile viewer on its current drawer after loading.
@@ -570,8 +578,8 @@ class App {
 
         // Update model info
         this.updateModelInfo(model, file);
-        this.modelInspector?.setModel(model, file, this.fileHandler.getFileMap(), isMesh);
-        await this.posePresets?.setModel(isMesh || model.usd ? null : model, file, this.fileHandler.getFileMap());
+        this.modelInspector?.setModel(isCad ? null : model, isCad ? null : file, this.fileHandler.getFileMap(), isMesh);
+        await this.posePresets?.setModel(isMesh || model.usd || isCad ? null : model, file, this.fileHandler.getFileMap());
     }
 
     /**
@@ -621,6 +629,11 @@ class App {
                 mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
                 raycaster.setFromCamera(mouse, this.sceneManager.camera);
+                if (this.currentModel?.cad) {
+                    this.cadControls.handleViewportClick(raycaster, event.ctrlKey || event.metaKey);
+                    mouseDownPos = null;
+                    return;
+                }
                 const intersects = raycaster.intersectObjects(this.sceneManager.scene.children, true);
 
                 const modelIntersects = intersects.filter(intersect => {
@@ -764,7 +777,9 @@ class App {
         const modelExts = ['urdf', 'xacro', 'xml', 'usd', 'usda', 'usdc', 'usdz'];
         const meshExts = ['dae', 'stl', 'obj', 'collada'];
 
-        if (modelExts.includes(ext)) {
+        if (ext === 'step' || ext === 'stp') {
+            this.fileHandler.loadFile(fileInfo.file);
+        } else if (modelExts.includes(ext)) {
             // Robot model file, load model and load into editor
             this.fileHandler.loadFile(fileInfo.file);
 
@@ -786,7 +801,7 @@ class App {
         if (this.codeEditorManager) {
             this.codeEditorManager.updateTheme(theme);
         }
-        if (this.currentModel && this.modelGraphView) {
+        if (this.currentModel && !this.currentModel.cad && this.modelGraphView) {
             this.modelGraphView.drawModelGraph(this.currentModel);
         }
         this.animationWorkspace?.refreshTheme();
@@ -829,6 +844,7 @@ class App {
         this.animationWorkspace?.refreshLanguage();
         this.posePresetsUI?.refresh();
         this.modelInspector?.refreshLanguage();
+        this.cadControls?.refreshLanguage();
         this.workspaceController?.render();
 
         // Update code editor save status text
@@ -837,12 +853,12 @@ class App {
         }
 
         // Update joint controls panel (if model exists)
-        if (this.currentModel && this.jointControlsUI) {
+        if (this.currentModel && !this.currentModel.cad && this.jointControlsUI) {
             this.jointControlsUI.setupJointControls(this.currentModel);
         }
 
         // Redraw model graph (if current model exists)
-        if (this.currentModel && this.modelGraphView) {
+        if (this.currentModel && !this.currentModel.cad && this.modelGraphView) {
             this.modelGraphView.drawModelGraph(this.currentModel);
         }
 
@@ -900,7 +916,9 @@ class App {
             'usd': 'usd',
             'usda': 'usd',
             'usdc': 'usd',
-            'usdz': 'usd'
+            'usdz': 'usd',
+            'step': 'step',
+            'stp': 'step',
         };
         return typeMap[ext] || 'urdf';
     }

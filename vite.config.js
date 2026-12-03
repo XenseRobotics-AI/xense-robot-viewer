@@ -41,11 +41,15 @@ export default defineConfig(({ command }) => ({
   plugins: [
     versionPlugin(),
     {
-      name: 'usd-third-party-notices',
+      name: 'viewer-third-party-notices',
       generateBundle() {
         for (const name of ['LICENSE', 'THIRD_PARTY_LICENSES']) {
           this.emitFile({ type: 'asset', fileName: 'licenses/huggingface-usd/' + name,
             source: readFileSync(new URL('./node_modules/@huggingface/usd-web-viewer/' + name, import.meta.url)) });
+        }
+        for (const name of ['license.occt-import-js.txt', 'license.occt.txt']) {
+          this.emitFile({ type: 'asset', fileName: 'licenses/occt-import-js/' + name,
+            source: readFileSync(new URL('./node_modules/occt-import-js/dist/' + name, import.meta.url)) });
         }
       }
     },

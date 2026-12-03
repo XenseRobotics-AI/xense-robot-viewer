@@ -75,19 +75,20 @@ export function getFileTypeFromExtension(ext) {
         'usd': 'usd',
         'usda': 'usd',
         'usdc': 'usd',
-        'usdz': 'usd'
+        'usdz': 'usd',
+        'step': 'step',
+        'stp': 'step',
     };
-    return typeMap[ext] || 'unknown';
+    return Object.prototype.hasOwnProperty.call(typeMap, ext) ? typeMap[ext] : 'unknown';
 }
 
 /**
  * Get file display type
  */
 export function getFileDisplayType(ext, fileName) {
-    const modelExts = ['urdf', 'xacro', 'xml', 'usd', 'usda', 'usdc', 'usdz'];
     const meshExts = ['dae', 'stl', 'obj', 'collada'];
 
-    if (modelExts.includes(ext)) {
+    if (getFileTypeFromExtension(ext) !== 'unknown') {
         return 'model';
     } else if (meshExts.includes(ext)) {
         return 'mesh';

@@ -7,6 +7,28 @@ export const materialDensities = { PLA: 1.24, '6061-T6': 2.70, Q235: 7.85 };
 const relativeDensityTolerance = 0.25;
 const number = x => Number(x.toPrecision(5));
 
+function paddedEnvelope(bounds) {
+    // Allow 1 mm or 1% of the diagonal for faceted or simplified geometry.
+    const padding = Math.max(0.001, bounds.getSize(new Vector3()).length() * 0.01);
+    return bounds.clone().expandByScalar(padding);
+}
+
+export function inertiaBoundsViolations(bounds, physics) {
+    const box = paddedEnvelope(bounds);
+    const center = new Vector3(...physics.origin);
+    // I = m (tr(C) Id - C). In link axes the variance along each axis
+    // cannot exceed (max - mean)(mean - min) for mass inside this box.
+    const rot = new Matrix3().setFromMatrix4(new Matrix4().makeRotationFromEuler(new Euler(...physics.rpy, 'ZYX')));
+    const tensor = rot.clone().multiply(new Matrix3().set(...physics.inertia.flat())).multiply(rot.transpose());
+    const diag = [0, 4, 8].map(i => tensor.elements[i]);
+    const halfTrace = diag.reduce((sum, x) => sum + x, 0) / 2;
+    return ['x', 'y', 'z'].flatMap((axis, i) => {
+        const variance = (halfTrace - diag[i]) / physics.mass;
+        const limit = (box.max[axis] - center[axis]) * (center[axis] - box.min[axis]);
+        return variance > limit * (1 + 1e-8) + 1e-14 ? [{ axis, variance, limit }] : [];
+    });
+}
+
 export function checkBodyGeometry(link, physics, add) {
     const groups = linkGeometry(link);
     const geometry = groups.visual.length ? 'visual' : 'collision';
@@ -22,25 +44,12 @@ export function checkBodyGeometry(link, physics, add) {
         }
     }
     if (!bounds || !physics.origin) return measurement;
-    // Allow 1 mm or 1% of the diagonal for faceted or simplified geometry.
-    const padding = Math.max(0.001, bounds.getSize(new Vector3()).length() * 0.01);
-    const box = bounds.clone().expandByScalar(padding);
     const center = new Vector3(...physics.origin);
-    if (!box.containsPoint(center)) {
+    if (!paddedEnvelope(bounds).containsPoint(center)) {
         add('error', 'comOutsideBounds', link.name, `COM [${physics.origin.map(number)}] m · AABB [${bounds.min.toArray().map(number)}] … [${bounds.max.toArray().map(number)}] m`);
     } else if (physics.mass > 0 && physics.inertia) {
-        // I = m (tr(C) Id - C). In link axes the variance along each axis
-        // cannot exceed (max - mean)(mean - min) for mass inside this box.
-        const rot = new Matrix3().setFromMatrix4(new Matrix4().makeRotationFromEuler(new Euler(...physics.rpy, 'ZYX')));
-        const tensor = rot.clone().multiply(new Matrix3().set(...physics.inertia.flat())).multiply(rot.transpose());
-        const diag = [0, 4, 8].map(i => tensor.elements[i]);
-        const halfTrace = diag.reduce((sum, x) => sum + x, 0) / 2;
-        const axes = [];
-        for (const [i, axis] of ['x','y','z'].entries()) {
-            const variance = (halfTrace - diag[i]) / physics.mass;
-            const limit = (box.max[axis] - center[axis]) * (center[axis] - box.min[axis]);
-            if (variance > limit * (1 + 1e-8) + 1e-14) axes.push(`${axis}: ${number(variance)} > ${number(limit)} m²`);
-        }
+        const axes = inertiaBoundsViolations(bounds, physics)
+            .map(({ axis, variance, limit }) => `${axis}: ${number(variance)} > ${number(limit)} m²`);
         if (axes.length) add('error', 'inertiaOutsideBounds', link.name, axes.join(' · '));
     }
     return measurement;

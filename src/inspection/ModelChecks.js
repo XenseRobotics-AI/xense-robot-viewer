@@ -1,4 +1,4 @@
-import { inspectRobotPhysics, principalMoments } from './PhysicalProperties.js';
+import { inspectRobotPhysics, principalMoments, principalMomentTolerance } from './PhysicalProperties.js';
 import { currentPath, resolveResource } from './AssetPaths.js';
 import { hasStl } from './SolidGeometry.js';
 import { checkBodyGeometry, checkCollisions, materialDensities } from './BodyChecks.js';
@@ -31,7 +31,7 @@ export function inspectModel(model, { path = '', files = new Map(), document: xm
         if (link.mass === 0) add('error', 'zeroSolidMass', link.name);
         if (link.inertia) {
             const moments = principalMoments(link.inertia);
-            const tolerance = Math.max(1e-12, ...moments.map(Math.abs)) * 1e-8;
+            const tolerance = principalMomentTolerance(moments);
             if (moments[0] < -tolerance) add('error', 'negativeInertia', link.name, JSON.stringify(moments));
             if (moments[2] > moments[0] + moments[1] + tolerance) add('error', 'inertiaTriangle', link.name, JSON.stringify(moments));
             if (Math.abs(moments[0]) <= tolerance) add('error', 'degenerateInertia', link.name);

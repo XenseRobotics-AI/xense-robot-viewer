@@ -69,7 +69,7 @@ export class HighlightManager {
         }
 
         // Hide hover info
-        this.hideHoverInfo();
+        if (!currentModel?.cad) this.hideHoverInfo();
 
         // Trigger redraw immediately
         this.sceneManager.redraw();
@@ -81,8 +81,8 @@ export class HighlightManager {
     highlightLinkGeometry(linkObject, currentModel) {
         // Traverse current link and its fixed child links
         const traverseNonRecursive = (obj, isRoot = false) => {
-            // If not root and is URDFLink, stop (this is a non-fixed child link)
-            if (!isRoot && (obj.type === 'URDFLink' || obj.isURDFLink)) {
+            // A nested link or CAD part owns its own geometry.
+            if (!isRoot && (obj.type === 'URDFLink' || obj.isURDFLink || obj.userData?.isCadPart)) {
                 return;
             }
 
@@ -160,8 +160,7 @@ export class HighlightManager {
                         obj.material.color.setHSL(hsl.h, hsl.s, Math.min(hsl.l + 0.3, 1.0));
                     }
                 } else {
-                    // For regular visual meshes, use white highlight
-                    obj.material = this.highlightMaterial;
+                    obj.material = currentModel?.cad?.highlightMaterial || this.highlightMaterial;
                 }
             }
 
@@ -181,8 +180,8 @@ export class HighlightManager {
     unhighlightLinkGeometry(linkObject, currentModel) {
         // Traverse current link and its fixed child links
         const traverseNonRecursive = (obj, isRoot = false) => {
-            // If not root and is URDFLink, stop (this is a non-fixed child link)
-            if (!isRoot && (obj.type === 'URDFLink' || obj.isURDFLink)) {
+            // A nested link or CAD part owns its own geometry.
+            if (!isRoot && (obj.type === 'URDFLink' || obj.isURDFLink || obj.userData?.isCadPart)) {
                 return;
             }
 
@@ -267,6 +266,7 @@ export class HighlightManager {
      * Show hover information (Link name, parent Joint name, mass, pose)
      */
     showHoverInfo(link, currentModel) {
+        if (currentModel?.cad) return;
         const selectedPart = link;
         // Keep isolated inspection local; otherwise report the fixed platform's actual base.
         if (!this.sceneManager.isolationManager?.link) {

@@ -37,6 +37,7 @@
     "codemirror": "^6.0.1",
     "d3": "^7.9.0",
     "mujoco-js": "^0.0.7",
+    "occt-import-js": "0.0.23",
     "three": "^0.163.0",
     "urdf-loader": "^0.12.5",
     "xacro-parser": "^0.3.11"

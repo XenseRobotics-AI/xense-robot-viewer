@@ -64,7 +64,7 @@ export function inspectRobotPhysics(model, inspectedLinks = model.links.values()
     return { frame: model.usd && !usdRoot ? null : model.rootLink, mass, com, inertia: inertiaComplete ? knownInertia : null, knownInertia, massComplete, comComplete, inertiaComplete, links };
 }
 
-export function principalMoments(tensor) {
+function diagonalizeInertia(tensor, directions) {
     const a = tensor.map(row => [...row]);
     for (let step = 0; step < 32; step++) {
         let p = 0, q = 1;
@@ -80,6 +80,25 @@ export function principalMoments(tensor) {
             a[k][p] = a[p][k] = c * kp - s * kq;
             a[k][q] = a[q][k] = s * kp + c * kq;
         }
+        if (directions) {
+            const dp = directions[p].clone();
+            directions[p].multiplyScalar(c).addScaledVector(directions[q], -s);
+            directions[q].multiplyScalar(c).addScaledVector(dp, s);
+        }
     }
-    return [a[0][0], a[1][1], a[2][2]].sort((a, b) => a - b);
+    return [a[0][0], a[1][1], a[2][2]];
+}
+
+export function principalMoments(tensor) {
+    return diagonalizeInertia(tensor).sort((a, b) => a - b);
+}
+
+export function principalAxes(tensor) {
+    const directions = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+    return diagonalizeInertia(tensor, directions).map((moment, i) => ({ moment, direction: directions[i] }))
+        .sort((a, b) => a.moment - b.moment);
+}
+
+export function principalMomentTolerance(moments) {
+    return Math.max(1e-12, ...moments.map(Math.abs)) * 1e-8;
 }

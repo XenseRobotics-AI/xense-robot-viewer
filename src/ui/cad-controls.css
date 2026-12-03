@@ -1,0 +1,106 @@
+[data-cad] :is(
+    #show-visual, #show-collision, #show-inertia, #show-com, #toggle-axes-btn, #toggle-joint-axes-btn,
+    #toggle-joints-panel, #toggle-animation-panel, #toggle-model-tree, #open-editor-btn,
+    #isolation-status, #floating-joints-panel, #floating-model-tree,
+    #animation-workspace, #code-editor-panel, #model-inspector-panel, .joint-help
+) {
+    display: none !important;
+}
+
+[data-cad] #viewer-actions-bar {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+:root:not([data-cad]) .cad-help {
+    display: none;
+}
+
+#cad-controls {
+    position: absolute;
+    top: var(--cad-top, 74px);
+    right: 20px;
+    z-index: 51;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    width: min(320px, calc(100% - 32px));
+    padding: 12px;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    backdrop-filter: blur(20px);
+    box-shadow: var(--glass-shadow);
+}
+
+#cad-controls [hidden],
+#cad-controls[hidden] {
+    display: none;
+}
+
+#cad-controls label,
+.cad-dimensions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#cad-controls label > span,
+.cad-dimensions > dt {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+}
+
+.cad-dimensions dd,
+#cad-section-value {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+#cad-controls select,
+#cad-controls button {
+    padding: 4px 8px;
+    font: inherit;
+}
+
+#cad-controls button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.cad-selection {
+    display: flex;
+    gap: 6px;
+}
+
+#cad-part {
+    flex: 1;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
+#cad-isolate {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+#cad-section-position {
+    min-width: 0;
+    flex: 1;
+    accent-color: var(--accent);
+}
+
+#cad-section-value {
+    min-width: 8ch;
+}
+
+@media (max-width: 720px) {
+    #cad-controls {
+        top: auto;
+        right: 16px;
+        bottom: 44px;
+    }
+}

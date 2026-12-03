@@ -6,6 +6,9 @@ import { HighlightManager } from '../../src/renderer/HighlightManager.js';
 import { SceneManager } from '../../src/renderer/SceneManager.js';
 import { CoordinateAxesManager } from '../../src/renderer/CoordinateAxesManager.js';
 import { InertialVisualization } from '../../src/renderer/InertialVisualization.js';
+import { HealthHighlights } from '../../src/renderer/HealthHighlights.js';
+import { VisualizationManager } from '../../src/renderer/VisualizationManager.js';
+import { inspectModel } from '../../src/inspection/ModelChecks.js';
 
 test('auto-fit keeps a small camera housing in the frustum and restores depth precision for large models', () => {
     const camera = new THREE.PerspectiveCamera(75, 1.6, 0.1, 1000);
@@ -183,4 +186,113 @@ test('a movable ancestor prevents a tool from being relabelled as the platform b
     assert.equal(manager.highlightManager.getStaticBaseLink(links[1], model), null);
     assert.equal(manager.highlightManager.getStaticBaseLink(links[2], model), null);
     assert.equal(manager.highlightManager.getStaticBaseLink(links[0], model).name, 'base');
+});
+
+test('collision comparison retains the solid visual and isolated link, restoring ordinary collision state after each draw', () => {
+    const { manager, model, links } = fixture();
+    const colliders = links.map(link => {
+        const group = new THREE.Group();
+        group.isURDFCollider = true;
+        group.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1)));
+        link.threeObject.add(group);
+        return group;
+    });
+    manager.visualizationManager = new VisualizationManager(manager);
+    manager.visualizationManager.extractVisualAndCollision(model);
+    manager.healthHighlights = new HealthHighlights();
+    manager.collisionComparisonMaterial = new THREE.MeshBasicMaterial({ wireframe: true });
+    const collision = colliders[1].children[0];
+    assert.equal(collision.material.opacity, 0.35);
+    assert.equal(colliders[1].visible, false);
+    manager.isolationManager.enter(links[1]);
+    const ordinary = collision.material;
+    const visual = links[1].mesh.material;
+    manager.renderer = { render() {
+        assert.equal(colliders[1].visible, true);
+        assert.equal(colliders[0].children[0].layers.mask, 0);
+        assert.equal(collision.layers.mask, 1);
+        assert.equal(collision.material, manager.collisionComparisonMaterial);
+        assert.equal(links[1].mesh.material, visual);
+        assert.equal(links[1].mesh.visible, true);
+    } };
+
+    manager.setCollisionComparison(true);
+    manager.render();
+    assert.equal(colliders[1].visible, false);
+    assert.equal(collision.material, ordinary);
+    assert.throws(() => manager.renderCollisionComparison(() => { throw new Error('draw failed'); }), /draw failed/);
+    assert.equal(colliders[1].visible, false);
+    assert.equal(collision.material, ordinary);
+    manager.visualizationManager.toggleCollision(true);
+    manager.render();
+    manager.setCollisionComparison(false);
+    assert.equal(colliders[1].visible, true);
+    assert.equal(collision.visible, true);
+    assert.equal(collision.material, ordinary);
+    assert.equal(collision.renderOrder, 0);
+});
+
+function reportRobot() {
+    const { manager, model, links } = fixture();
+    const link = links[1];
+    const visual = new THREE.Group();
+    visual.isURDFVisual = true;
+    visual.urdfNode = { querySelector: () => ({ getAttribute: () => 'housing.stl' }) };
+    link.threeObject.add(visual);
+    visual.add(link.mesh);
+    link.inertial = {
+        mass: 1, origin: { xyz: [0.24, 0, 0], rpy: [0, 0, Math.PI / 3] },
+        ixx: 1, iyy: 1, izz: 4, ixy: 2, ixz: 0, iyz: 0,
+        sourceValidity: { explicitCOM: true }
+    };
+    manager.isolationManager.enter(link);
+    return { manager, model, link };
+}
+
+test('health evidence uses report bounds and the declared COM, follows pose, and disposes temporary objects', () => {
+    const { manager, model, link } = reportRobot();
+    const report = inspectModel(model);
+    const serialized = JSON.stringify(report);
+    manager.showHealthEvidence(link, report.issues.find(issue => issue.code === 'comOutsideBounds'), report);
+    const group = manager.healthEvidence;
+    const envelope = group.getObjectByName('health-envelope');
+    const marker = group.getObjectByName('health-declared-com');
+    assert.deepEqual([envelope.box.min.toArray(), envelope.box.max.toArray()], report.measurements[0].boundsM);
+    assert.deepEqual(marker.position.toArray(), link.inertial.origin.xyz);
+    const before = marker.getWorldPosition(new THREE.Vector3());
+    link.threeObject.parent.rotation.z = Math.PI / 2;
+    const after = marker.getWorldPosition(new THREE.Vector3());
+    assert.ok(before.distanceTo(after) > 0.2);
+    assert.deepEqual(new THREE.Raycaster().intersectObject(group, true), []);
+    assert.equal(JSON.stringify(report), serialized);
+
+    manager.isolationManager.apply();
+    assert.ok(manager.isolationManager.savedLayers.has(marker));
+    let disposals = 0;
+    group.children.forEach(child => child.geometry.addEventListener('dispose', () => disposals++));
+    link.inertial.sourceValidity.explicitCOM = false;
+    const implicitReport = inspectModel(model);
+    manager.showHealthEvidence(link, implicitReport.issues.find(issue => issue.code === 'comOutsideBounds'), implicitReport);
+    assert.deepEqual(manager.healthEvidence.children.map(object => object.name), ['health-envelope']);
+    manager.showHealthEvidence(link, implicitReport.issues.find(issue => issue.code === 'implicitCOM'), implicitReport);
+    assert.equal(manager.healthEvidence, null);
+    assert.equal(group.parent, null);
+    assert.equal(disposals, 2);
+    assert.equal(manager.isolationManager.savedLayers.has(marker), false);
+});
+
+test('health inertia evidence draws the failing principal axis in the declared inertial frame', () => {
+    const { manager, model, link } = reportRobot();
+    const report = inspectModel(model);
+    const issue = report.issues.find(item => item.code === 'negativeInertia');
+    manager.showHealthEvidence(link, issue, report);
+    const axes = manager.healthEvidence.getObjectByName('health-inertia-axes');
+    const points = axes.geometry.getAttribute('position');
+    assert.equal(points.count, 2);
+    const first = new THREE.Vector3().fromBufferAttribute(points, 0);
+    const last = new THREE.Vector3().fromBufferAttribute(points, 1);
+    const center = new THREE.Vector3(...link.inertial.origin.xyz);
+    assert.ok(first.clone().lerp(last, 0.5).distanceTo(center) < 1e-7);
+    const expected = new THREE.Vector3(1, -1, 0).normalize().applyAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 3);
+    assert.ok(Math.abs(last.sub(first).normalize().dot(expected)) > 1 - 1e-7);
 });

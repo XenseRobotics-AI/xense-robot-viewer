@@ -1,6 +1,6 @@
 # Xense Robot Viewer
 
-[![Version](https://img.shields.io/badge/version-v1.5.0-blue.svg)](https://github.com/XenseRobotics-AI/xense-robot-viewer)
+[![Version](https://img.shields.io/badge/version-v2026.12.03.rc.1-blue.svg)](https://github.com/XenseRobotics-AI/xense-robot-viewer/tree/v2026.12.03.rc.1)
 [![License](https://img.shields.io/badge/license-Apache--2.0-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-web-orange.svg)](https://github.com/XenseRobotics-AI/xense-robot-viewer)
 [![JavaScript](https://img.shields.io/badge/language-JavaScript-f1e05a.svg)](https://github.com/XenseRobotics-AI/xense-robot-viewer)
@@ -186,7 +186,8 @@ We welcome contributions from the community! Whether you're fixing bugs, adding 
 - **Bug Reports**: Open an [issue](https://github.com/XenseRobotics-AI/xense-robot-viewer/issues) with details
 - **Feature Requests**: Open an [issue](https://github.com/XenseRobotics-AI/xense-robot-viewer/issues) to discuss ideas
 - **Pull Requests**: Submit PRs with clear descriptions and tests
-- Record user-visible changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). At release time, move those entries under the published tag and date, then start a fresh Unreleased section.
+- Use `vYYYY.MM.DD.rc.N` for Xense Git tags and changelog headings. Use the Beijing release date and start at `rc.1` each day. Increment `N` for another release that day. Add the newest entry first, with a short title, user-visible changes and links to the relevant guide or commits. [Changelog](CHANGELOG.md)
+- Set the npm version using unpadded date components, for example `2026.12.3-rc.1`. The viewer displays it as `v2026.12.03.rc.1` in **Help**. Update the README badge and create an annotated Git tag on the release commit.
 
 ## Upstream and Contributors
 

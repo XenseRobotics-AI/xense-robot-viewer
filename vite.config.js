@@ -2,9 +2,12 @@ import { defineConfig } from 'vite';
 import { readFileSync, watch } from 'fs';
 import { simReadyPlugin } from './server/simready.js';
 
-// Read package.json to get version number
+// npm uses unpadded numeric components. Git tags and the viewer use the calendar spelling.
 const packageJson = JSON.parse(readFileSync('./package.json', 'utf-8'));
-const version = packageJson.version;
+const version = packageJson.version.replace(
+  /^(\d{4})\.(\d{1,2})\.(\d{1,2})-rc\.(\d+)$/,
+  (_, year, month, day, rc) => `${year}.${month.padStart(2, '0')}.${day.padStart(2, '0')}.rc.${rc}`
+);
 
 function devWatchOptions() {
   // Let Chokidar honor an explicit user override.

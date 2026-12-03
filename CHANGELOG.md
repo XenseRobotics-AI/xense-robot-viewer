@@ -1,32 +1,39 @@
-# Changelog
+# 版本变更记录
 
-本文件记录 Xense Robot Viewer 中用户可见的变化。新条目写入 **Unreleased**。发布时将该节归入实际标签和日期，用空的 Unreleased 节继续记录。
+Xense Robot Viewer 使用 `vYYYY.MM.DD.rc.N` 标记候选版本，按北京时间倒序记录。每个版本可通过同名 Git 标签获取源码。2026 年 10 月和 11 月的记录补录自变基前各日期的最后一个 Xense 提交。
 
-## Unreleased
+## v2026.12.03.rc.1 — 新增 STEP 装配检查、Xacro 预览与 NVIDIA SimReady 校验
 
-### Added
+- **STEP / STP** 支持点选和孤立装配实例、以毫米查看零件及装配的三轴尺寸，并可沿 X、Y、Z 移动剖切面。首次打开 CAD 时按需加载 OpenCascade。[STEP 操作说明](docs/usage.zh-CN.md#查看-step-装配)
+- **Xacro** 支持从文件树直接预览所选零件或装配，解析 ROS 包与相对引用，并用默认参数展开零件。只含材质或缺少必要参数时，显示所选文件的源码与原因。小尺寸相机零件也能完整进入视野。[Xacro 预览](docs/usage.zh-CN.md#预览-urdfxacro)
+- **物理属性和模型体检** 以 g、cm³ 和 g/cm³ 显示质量、闭合实体体积和平均密度，提供实心 PLA、6061-T6 铝与 Q235 钢的参考。体检核对 STL 实体的质量、质心、惯量与几何包络，检查碰撞模型缺失、加载失败或单连杆超过 15,000 个碰撞三角面的情况。纯坐标系连杆跳过惯性检查，装饰网格的非均匀缩放也不会使整条连杆标红。报告可核对厂商来源、独立质量记录和 SHA-256。[体检实现](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/064a9c8)
+- **视口检查** 支持 Shift 点击“碰撞”叠加青色线框。体检条目和实体用红、棕、白分别表示错误、警告和提示。点选条目可孤立零件并查看包络、声明质心或异常惯量轴。孤立时保留配色、透明度和已开启的辅助标记。[碰撞与证据显示](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/3e76304) · [孤立显示修复](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/bd71e76)
+- **NVIDIA SimReady** 可从文件树选中 USD，在本机按 `Robot-Body@4.0.0` 或 `Robot-Gripper@4.0.0` 运行官方检查。面板显示运行状态与逐条诊断，支持打开最近报告、导入和下载官方 JSON。遇到多个相同副本时，可指定原文件路径。[安装与操作说明](docs/usage.zh-CN.md#使用-nvidia-simready-检查-usd)
+- **上游同步** 纳入 v1.5.1（`80047f4`）的 MJCF 闭链联动、`<attach>` 装配、`fromto` 朝向修复、六向视角和移动端布局。打开目录时保留最近文件与 Xense 默认工位的优先级。另附可运行的铰链示例及中英文上手说明。[上游版本](https://github.com/fan-ziqi/robot_viewer/releases/tag/v1.5.1) · [铰链示例](examples/hinge) · [中文快速上手](docs/usage.zh-CN.md#第一次打开模型)
 
-- 在「模型体检报告」右侧新增「NVIDIA SimReady」。本机可对 USD 运行官方整机或夹爪规范，展开规则诊断、查看最近报告、导入或下载官方 JSON。
-- 将 Xense 分支变基到上游 v1.5.1（`80047f4`）。新增 MJCF 闭链联动与 `<attach>` 装配、六向视角和移动端布局，并合入 `fromto` 几何朝向修复。上次打开记录和 Xense 默认工位继续优先，普通 MJCF 文件夹优先打开机器人 XML。[上游版本](https://github.com/fan-ziqi/robot_viewer/releases/tag/v1.5.1)
-- STEP / STP 装配支持点选实例、孤立与恢复、按毫米查看装配及零件的三轴尺寸，并可沿 X、Y、Z 移动剖切面。OpenCascade 在首次打开 CAD 时按需加载。
-- Shift 点击“碰撞”可叠加青色碰撞线框。点击体检条目可在孤立零件上查看相应的几何包络、已声明质心与可定位的异常惯量轴。
+## v2026.11.26.rc.1 — USD 机器人关节摆姿与属性查看
 
-- 可在主视口预览 USD、USDA、USDC 和 USDZ，使用滑条或直接拖动连杆摆姿，切换关节限位，并查看刚体属性、prim 路径与引用资源。[USD 集成记录](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/aa1c45d)
-- 支持从文件树预览选中的 Xacro 零件或装配。查看器按 ROS 包和相对路径解析引用，带默认参数的独立零件可直接生成模型。只含材质或缺少必要参数时，显示所选文件的源码与说明。[Xacro 预览记录](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/e5dd395)
-- 物理属性面板显示质量（g）、闭合实体体积（cm³）和平均密度（g/cm³）。新增实心 PLA、6061-T6 铝和 Q235 钢的密度参考。
-- 模型体检报告检查 STL 连杆的质量、质心和惯量，核对质心与惯量的几何包络，识别缺失、加载失败及超过每个连杆 15,000 三角面的碰撞模型。报告可对照厂商来源清单、独立质量记录和 SHA-256 校验结果。
-- 体检条目与实体按严重程度同步标色。质量、质心和惯量错误标红，碰撞面数超限标棕，密度等提示标白。点击连杆条目可孤立零件，在打开的报告中可继续切换。[体检功能记录](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/0282b27)
-- 支持零位置与初始位置、辅助标记缩放、Ctrl 点击孤立显示和最近工作目录恢复。[姿态与检查](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/34afd92) · [孤立显示与目录恢复](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/0393a1d)
-- 新增可直接打开的铰链示例及中英文上手说明。[示例目录](examples/hinge) · [中文操作说明](docs/usage.zh-CN.md)
+- 在主视口打开 USD、USDA、USDC 和 USDZ，可用滑条或拖动连杆摆姿、切换关节限位，并查看刚体属性、prim 路径与引用资源。使用 Hugging Face USD Web Viewer 加载 USD。[原始提交](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/aa1c45d)
 
-### Fixed
+## v2026.11.06.rc.1 — 修正固定平台悬浮信息与开发服务器文件监听
 
-- 孤立零件时保留模型材质、透明度和已开启的辅助标记。可在孤立状态下查看质心、坐标轴和惯量，并继续使用碰撞对照或体检标色。
-- 已选中 USD 时，SimReady 的「运行官方检查」可直接启动。面板显示所选路径和运行状态，定位失败或遇到同一文件的多个副本时可手动指定原文件。
-- 加载 Xacro 时保留所点击的文件、编辑器与来源路径，并在仅能查看源码时清除上一个模型。小尺寸相机零件自动适配视图时可完整显示。
-- 纯坐标系连杆跳过实体惯性检查。装饰网格使用各轴不同的正缩放系数时，不再触发物理警告或使整条连杆标红。
-- 修正固定平台的悬浮连杆名称和连杆自身的面片统计。开发服务器遇到原生文件监听数限制时会自动切换为轮询。[悬浮信息](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/e129674) · [面片统计](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/dfd5e28) · [文件监听](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/cb264c7)
+- 悬停在通过固定关节连接到基座的零件上时，显示实际基座信息并保留零件名。遇到可动关节或进入孤立模式时，显示当前零件的信息。[悬浮信息修复](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/e129674)
+- 开发服务器遇到原生文件监听数量限制时自动改用轮询，使本地预览可以正常启动。[原始提交](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/cb264c7)
 
-## v1.3.2 · 2026-09-03
+## v2026.10.16.rc.1 — 零件孤立显示、辅助标记缩放与工作目录恢复
 
-继承的上游版本标签。此版本修复了同名网格资源的识别问题。[标签对应的源码](https://github.com/XenseRobotics-AI/xense-robot-viewer/tree/v1.3.2)
+- Ctrl 点击可孤立零件并锁定属性，视口上方提供退出入口。辅助标记可按 10% 至 100% 缩放，默认 50%。
+- 支持重新打开最近的工作目录，并恢复该目录上次查看的文件。[原始提交](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/0393a1d)
+
+## v2026.10.14.rc.1 — 明确连杆面片统计与文件大小
+
+- 面片统计按所选连杆计数，分别显示视觉和碰撞几何。没有已加载几何时显示零并说明原因。文件大小使用十进制 MB，整机 URDF 文件大小单独列出。[原始提交](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/dfd5e28)
+
+## v2026.10.12.rc.1 — 建立 Xense 查看器、预设姿态与模型检查入口
+
+- 建立 Xense 独立仓库，加入零位置、初始位置与默认 TacCap 工位选择。[仓库起点](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/eef1b91)
+- 新增物理属性、来源、面片统计和模型体检入口。可查看连杆与整机的质量、质心、惯量，核对来源清单和 SHA-256，并导出体检报告。[原始提交](https://github.com/XenseRobotics-AI/xense-robot-viewer/commit/34afd92)
+
+## v1.3.2 — 继承的上游版本（2026-09-03）
+
+- 上游修复了同名网格资源的识别问题。[标签对应的源码](https://github.com/XenseRobotics-AI/xense-robot-viewer/tree/v1.3.2)

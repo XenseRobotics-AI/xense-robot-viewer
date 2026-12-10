@@ -14,6 +14,14 @@ export class InertialVisualization {
         this.showInertia = false;
     }
 
+    static usdOverlays(link) {
+        const inertial = link.inertial;
+        const com = inertial?.sourceValidity?.origin ? new THREE.Vector3(...inertial.origin.xyz) : null;
+        const inertia = com && inertial.sourceValidity.inertia && Number.isFinite(inertial.mass) && inertial.mass > 0
+            ? MathUtils.computeInertiaBox(inertial) : null;
+        return { com, inertia };
+    }
+
     /**
      * Static method: Create COM marker geometry (Blender-style black-and-white sphere)
      * @param {number} radius - Radius of COM marker
@@ -68,25 +76,19 @@ export class InertialVisualization {
      * Extract and visualize inertial properties from model
      */
     extractInertialProperties(model) {
-        // Clean up: remove from parent objects
-        this.comMarkers.forEach(marker => {
-            if (marker.parent) {
-                marker.parent.remove(marker);
-            }
-        });
-        this.inertiaEllipsoids.forEach(ellipsoid => {
-            if (ellipsoid.parent) {
-                ellipsoid.parent.remove(ellipsoid);
-            }
-        });
-        this.comMarkers = [];
-        this.inertiaEllipsoids = [];
+        this.clear();
 
         if (!model.links) {
             return;
         }
 
         model.links.forEach((link, name) => {
+            if (model.usd) {
+                const { com, inertia } = InertialVisualization.usdOverlays(link);
+                if (this.showCOM && com) this.createCOMMarker(model, link, com);
+                if (this.showInertia && inertia) this.createInertiaEllipsoid(model, link, com, link.inertial, inertia);
+                return;
+            }
             if (!link.inertial || link.inertial.sourceValidity?.origin === false) return;
 
             const inertial = link.inertial;
@@ -127,7 +129,7 @@ export class InertialVisualization {
      * Create Blender-style quarter black-and-white sphere COM marker
      */
     createCOMMarker(model, link, position) {
-        const linkObject = this.findLinkObject(model.threeObject, link.name);
+        const linkObject = link.threeObject || this.findLinkObject(model.threeObject, link.name);
         if (!linkObject) {
             return;
         }
@@ -225,6 +227,15 @@ export class InertialVisualization {
         comGroup.add(rightTopMesh);
         comGroup.add(rightBottomMesh);
 
+        if (model.usd) {
+            for (const mesh of comGroup.children) {
+                mesh.renderOrder = 22;
+                mesh.material.transparent = true;
+                mesh.material.depthTest = false;
+                mesh.material.depthWrite = false;
+            }
+        }
+
         // Mark this as center of mass
         comGroup.userData.isCenterOfMass = true;
         comGroup.userData.isVisualization = true; // Not robot geometry (see VisualizationManager)
@@ -241,7 +252,7 @@ export class InertialVisualization {
     /**
      * Create inertia box visualization (Gazebo style)
      */
-    createInertiaEllipsoid(model, link, comPosition, inertial) {
+    createInertiaEllipsoid(model, link, comPosition, inertial, usdBox = null) {
         // For MJCF models with quat, use the original diagonal inertia values
         // (before rotation), then apply the quat rotation to the visualization
         let inertiaForCalculation;
@@ -264,7 +275,7 @@ export class InertialVisualization {
 
         // Calculate inertia box (like Gazebo)
         // This will perform eigendecomposition if there are off-diagonal components
-        const boxData = MathUtils.computeInertiaBox(inertiaForCalculation);
+        const boxData = usdBox ?? MathUtils.computeInertiaBox(inertiaForCalculation);
 
         // If boxData is null, the inertia parameters are invalid or unreasonable
         // (e.g., very small mass with large inertia), so don't display the box
@@ -293,8 +304,12 @@ export class InertialVisualization {
         const inertiaBox = new THREE.Mesh(boxGeometry, boxMaterial);
         inertiaBox.position.copy(comPosition);
 
-        // Apply rotation
-        if (inertial.origin && inertial.origin.quat) {
+        if (usdBox) {
+            inertiaBox.rotation.set(...inertial.origin.rpy, 'ZYX');
+            inertiaBox.renderOrder = 21;
+            boxMaterial.depthTest = false;
+            boxMaterial.depthWrite = false;
+        } else if (inertial.origin && inertial.origin.quat) {
             // For MJCF: Need to transform the quat from MJCF frame to Three.js frame
             // The quat represents rotation in MJCF coordinate system
             // In MJCFAdapter.parseInertial, the inertia tensor is:
@@ -335,7 +350,7 @@ export class InertialVisualization {
         inertiaBox.userData.isInertiaBox = true;
         inertiaBox.userData.isVisualization = true; // Not robot geometry (see VisualizationManager)
 
-        const linkObject = this.findLinkObject(model.threeObject, link.name);
+        const linkObject = link.threeObject || this.findLinkObject(model.threeObject, link.name);
         if (linkObject) {
             linkObject.add(inertiaBox);
         } else {
@@ -396,12 +411,17 @@ export class InertialVisualization {
      * Clear all inertial visualizations
      */
     clear() {
-        this.comMarkers.forEach(marker => {
-            if (marker.parent) marker.parent.remove(marker);
-        });
-        this.inertiaEllipsoids.forEach(ellipsoid => {
-            if (ellipsoid.parent) ellipsoid.parent.remove(ellipsoid);
-        });
+        const materials = new Set();
+        for (const helper of [...this.comMarkers, ...this.inertiaEllipsoids]) {
+            helper.removeFromParent();
+            helper.traverse(mesh => {
+                if (!mesh.isMesh) return;
+                this.sceneManager.isolationManager?.savedLayers.delete(mesh);
+                mesh.geometry.dispose();
+                materials.add(mesh.material);
+            });
+        }
+        for (const material of materials) material.dispose();
         this.comMarkers = [];
         this.inertiaEllipsoids = [];
     }

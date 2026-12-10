@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { UnifiedRobotModel, Link, Joint, VisualGeometry } from '../models/UnifiedRobotModel.js';
+import { UnifiedRobotModel, Link, Joint, VisualGeometry, CollisionGeometry } from '../models/UnifiedRobotModel.js';
 import { currentPath, uniqueFiles } from '../inspection/AssetPaths.js';
+import { createCollisionLayer } from './usd-collision-layer.js';
 
 function namesByPath(records) {
     const counts = new Map();
@@ -35,7 +36,7 @@ function metricFrame(raw, meters) {
 function inertial(body, meters) {
     if (!body.mass && !body.centerOfMass && !body.diagonalInertia) return null;
     const [w, x, y, z] = body.principalAxes || [1, 0, 0, 0];
-    const rotation = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(x, y, z, w), 'ZYX');
+    const rotation = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(x, y, z, w).normalize(), 'ZYX');
     const [ixx, iyy, izz] = body.diagonalInertia || [];
     return {
         mass: body.mass?.value ?? null, origin: {
@@ -43,8 +44,52 @@ function inertial(body, meters) {
             rpy: [rotation.x, rotation.y, rotation.z]
         },
         ixx, iyy, izz, ixy: 0, ixz: 0, iyz: 0,
-        sourceValidity: { origin: !!body.centerOfMass, inertia: !!body.diagonalInertia }
+        sourceValidity: {
+            origin: !!body.centerOfMass?.every(Number.isFinite),
+            inertia: !!body.diagonalInertia?.every(value => Number.isFinite(value) && value >= 0)
+                && body.diagonalInertia.some(value => value > 0)
+        }
     };
+}
+
+const meshPaths = mesh => mesh.isInstancedMesh ? mesh.userData.paths : [mesh.name];
+
+function attachCollisions(root, stage, links, meters, remaining, meshes, ownedGeometry = null) {
+    const scale = new THREE.Matrix4().makeScale(meters, meters, meters);
+    for (const source of root.children) {
+        if (!source.isMesh) continue;
+        meshPaths(source).forEach((path, index) => {
+            const collider = remaining.get(path);
+            if (!collider) return;
+            const link = links.get(collider.body);
+            const pose = new THREE.Matrix4();
+            if (source.isInstancedMesh) source.getMatrixAt(index, pose);
+            else pose.copy(source.matrix);
+            pose.premultiply(scale);
+            if (link) pose.premultiply(link.rest.clone().invert());
+
+            let geometry = source.geometry;
+            if (ownedGeometry) {
+                if (!ownedGeometry.has(geometry)) ownedGeometry.set(geometry, geometry.clone());
+                geometry = ownedGeometry.get(geometry);
+            }
+            const mesh = new THREE.Mesh(geometry);
+            mesh.name = path;
+            mesh.matrix.copy(pose);
+            mesh.matrixAutoUpdate = false;
+            mesh.isURDFCollider = true;
+            mesh.visible = false;
+            (link?.threeObject || stage).add(mesh);
+            meshes.push(mesh);
+            if (link) {
+                const collision = new CollisionGeometry();
+                collision.name = path;
+                collision.threeObject = mesh;
+                link.collisions.push(collision);
+            }
+            remaining.delete(path);
+        });
+    }
 }
 
 function bodyForPath(path, links) {
@@ -70,7 +115,7 @@ function attachVisuals(result, stage, links, meters, batches) {
             }
             retained.add(geometry);
         }
-        const paths = source.isInstancedMesh ? source.userData.paths : [source.name];
+        const paths = meshPaths(source);
         const byBody = new Map();
         paths.forEach((path, index) => {
             const link = bodyForPath(path, links);
@@ -112,16 +157,34 @@ export class USDAdapter {
         const path = currentPath(file, fileMap);
         files.set(path, file);
         const result = await loadUsd(path, { files, signal: options.signal });
+        let collisionStage;
         try {
             await result.complete;
-            return this.fromStage(result, file.name);
+            const visiblePaths = new Set(result.root.children.filter(child => child.isMesh).flatMap(meshPaths));
+            const hidden = result.info.physics.colliders.filter(collider => !collider.visual && !visiblePaths.has(collider.path));
+            if (hidden.length) {
+                try {
+                    const layer = createCollisionLayer(path, files, hidden.map(collider => collider.path));
+                    files.set(layer.path, layer.file);
+                    collisionStage = await loadUsd(layer.path, { files, signal: options.signal, textures: 'none' });
+                    await collisionStage.complete;
+                } catch (error) {
+                    collisionStage?.dispose();
+                    collisionStage = null;
+                    if (options.signal?.aborted) throw error;
+                    console.warn('Could not load hidden USD collision geometry:', error);
+                }
+            }
+            return this.fromStage(result, file.name, collisionStage?.root);
         } catch (error) {
             result.dispose();
             throw error;
+        } finally {
+            collisionStage?.dispose();
         }
     }
 
-    static fromStage(result, filename) {
+    static fromStage(result, filename, collisionRoot) {
         const { info } = result;
         const { bodies, joints } = info.physics;
         const meters = info.metersPerUnit || 1;
@@ -197,6 +260,12 @@ export class USDAdapter {
         model.rootLink = roots[0]?.name ?? null;
         const batches = [];
         attachVisuals(result, stage, links, meters, batches);
+        const ownedGeometry = new Map();
+        const colliders = info.physics.colliders || [];
+        const remaining = new Map(colliders.map(collider => [collider.path, collider]));
+        const collisionMeshes = [];
+        attachCollisions(result.root, stage, links, meters, remaining, collisionMeshes);
+        if (collisionRoot) attachCollisions(collisionRoot, stage, links, meters, remaining, collisionMeshes, ownedGeometry);
 
         // The HF pose solver owns the motion. Express its posed body matrices in
         // our link/joint hierarchy so viewport handles and physical overlays follow.
@@ -246,6 +315,7 @@ export class USDAdapter {
         }
         model.usd = {
             info, roots: roots.map(link => link.name),
+            missingColliders: remaining.size,
             setJoint(joint, value, ignoreLimits = false) {
                 if (!joint.readOnly) {
                     const requested = joint.type === 'revolute' ? THREE.MathUtils.radToDeg(value) : value;
@@ -269,7 +339,15 @@ export class USDAdapter {
                 result.resetJointPositions();
                 sync();
             },
-            dispose() { for (const batch of batches) batch.dispose(); result.dispose(); }
+            dispose() {
+                for (const batch of batches) batch.dispose();
+                for (const mesh of collisionMeshes) {
+                    mesh.material.dispose();
+                    mesh.userData.originalMaterial?.dispose();
+                }
+                for (const geometry of ownedGeometry.values()) geometry.dispose();
+                result.dispose();
+            }
         };
         return model;
     }

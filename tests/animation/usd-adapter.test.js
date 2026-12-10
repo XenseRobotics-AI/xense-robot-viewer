@@ -5,13 +5,14 @@ import { USDAdapter } from '../../src/adapters/USDAdapter.js';
 import { PoseController } from '../../src/animation/runtime/PoseController.js';
 import { inspectRobotPhysics } from '../../src/inspection/PhysicalProperties.js';
 import { inspectProvenance, sha256 } from '../../src/inspection/Provenance.js';
+import { InertialVisualization } from '../../src/renderer/InertialVisualization.js';
 import { webcrypto } from 'node:crypto';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 // A centimeter stage with two joints, a fixed tool and two meshes with the same
 // leaf name. The solver fixture returns world matrices in HF's documented Y-up meters.
-function stage() {
+function stage(collisionRoot) {
     const root = new Group();
     root.scale.setScalar(0.01);
     root.updateMatrixWorld();
@@ -34,7 +35,11 @@ function stage() {
         root.add(mesh);
     }
     let angle = 0, travel = 0;
-    const result = { root, info: { upAxis: 'Y', metersPerUnit: 0.01, physics: { bodies, joints } },
+    const colliders = collisionRoot ? [
+        { path: paths[2] + '/visual', body: paths[2] },
+        { path: paths[2] + '/collision', body: paths[2] }
+    ] : [];
+    const result = { root, info: { upAxis: 'Y', metersPerUnit: 0.01, physics: { bodies, joints, colliders } },
         joints: joints.slice(0,2),
         setJointPositions(p) {
             if (p['/joints/turn'] !== undefined) angle = Math.max(-20,Math.min(30,p['/joints/turn']));
@@ -50,7 +55,7 @@ function stage() {
         },
         dispose() {}
     };
-    return USDAdapter.fromStage(result, 'sample.usdc');
+    return USDAdapter.fromStage(result, 'sample.usdc', collisionRoot);
 }
 
 test('USD poses honor and bypass solver limits independently for nested revolute and prismatic joints', () => {
@@ -88,4 +93,47 @@ test('a USD digest manifest is checked against the selected relative path', asyn
     const changed=Object.assign(new Blob(['changed']),{name:file.name});
     files.set('demo/assets/hand.usd',changed);
     assert.equal((await inspectProvenance(changed,files)).checksums[0].status,'modified');
+});
+
+test('USD visible and hidden collider geometry is independent of visual display and follows the posed body', () => {
+    const collisionRoot = new Group();
+    const hidden = new Mesh(new BoxGeometry(2, 2, 2));
+    hidden.name = '/hand/base/pad/collision';
+    hidden.matrix.makeTranslation(12, 0, 0);
+    hidden.matrixAutoUpdate = false;
+    collisionRoot.add(hidden);
+
+    const model = stage(collisionRoot);
+    const link = model.links.get('/hand/base/pad');
+    const [visualProxy, hiddenProxy] = link.collisions.map(collider => collider.threeObject);
+    assert.equal(model.usd.missingColliders, 0);
+    assert.equal(visualProxy.geometry, link.visuals[0].threeObject.geometry);
+    assert.notEqual(hiddenProxy.geometry, hidden.geometry);
+    assert.ok(!visualProxy.visible && !hiddenProxy.visible && link.visuals[0].threeObject.visible);
+    assert.ok(visualProxy.isURDFCollider && hiddenProxy.isURDFCollider);
+    model.usd.setJoint(model.joints.get('slide'), 0.04);
+    assert.ok(hiddenProxy.getWorldPosition(new Vector3()).distanceTo(new Vector3(0.16, 0, 0)) < 1e-8);
+    model.usd.dispose();
+});
+
+test('USD COM uses the authored body frame and inertia uses the authored principal axes', () => {
+    const model = stage();
+    const link = model.links.get('/hand/base/pad');
+    link.inertial.origin.rpy[2] = Math.PI / 4;
+    link.inertial.mass = null;
+    assert.deepEqual(InertialVisualization.usdOverlays(link).com.toArray(), [0.01, 0, 0]);
+    assert.equal(InertialVisualization.usdOverlays(link).inertia, null);
+    link.inertial.mass = 2;
+    Object.assign(link.inertial, { ixx: 0.0012, iyy: 0.0018, izz: 0.0024 });
+
+    const overlays = new InertialVisualization({ scene: new Group() });
+    overlays.showCOM = true;
+    overlays.showInertia = true;
+    overlays.extractInertialProperties(model);
+    const marker = overlays.comMarkers.find(mesh => mesh.parent === link.threeObject);
+    const box = overlays.inertiaEllipsoids.find(mesh => mesh.parent === link.threeObject);
+    assert.deepEqual(marker.position.toArray(), [0.01, 0, 0]);
+    assert.equal(box.rotation.z, Math.PI / 4);
+    assert.equal(box.material.depthTest, false);
+    overlays.clear();
 });

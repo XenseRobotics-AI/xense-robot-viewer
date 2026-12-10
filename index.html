@@ -500,6 +500,12 @@
             box-shadow: none;
         }
 
+        #top-control-bar .control-button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            transform: none;
+        }
+
         #viewer-actions-bar button:focus-visible {
             outline: 2px solid var(--accent);
             outline-offset: 3px;
@@ -3161,6 +3167,9 @@
                 <button type="button" class="tool-button" id="pose-initial-btn" data-pose-preset="initial" aria-pressed="false" disabled>
                     <span data-i18n="poseInitial">初始位置</span>
                 </button>
+                <button type="button" class="tool-button" id="link-measurement-btn" aria-controls="link-measurement-panel" aria-expanded="false" disabled>
+                    <span data-i18n="measureLinks">测量</span>
+                </button>
             </div>
 
             <div id="mujoco-simulation-bar" style="display:none;">
@@ -3210,6 +3219,44 @@
                 <span class="isolation-hint" data-i18n="isolationExitHint">Ctrl + 点击空白处退出 · 属性已锁定</span>
                 <button id="exit-isolation-btn" type="button" data-i18n="exitIsolation">退出孤立显示</button>
             </div>
+
+            <section id="link-measurement-panel" class="floating-panel" aria-labelledby="link-measurement-title" tabindex="-1" hidden>
+                <div class="floating-panel-header">
+                    <span id="link-measurement-title" data-i18n="linkMeasurementTitle">连杆位姿测量</span>
+                    <button id="close-link-measurement" type="button" data-i18n-aria-label="closeLinkMeasurement">×</button>
+                </div>
+                <form id="link-measurement-form">
+                    <p data-i18n="linkMeasurementPick">在视口中依次点击 A、B 的坐标轴。点击任一轴即可选中整个坐标系。</p>
+                    <label class="measurement-reference">
+                        <span data-i18n="linkMeasurementReference">A · 参考连杆</span>
+                        <select id="measurement-reference" class="control-bar-select">
+                            <option value="" data-i18n="linkMeasurementEmpty">选择连杆</option>
+                        </select>
+                    </label>
+                    <label class="measurement-target">
+                        <span data-i18n="linkMeasurementTarget">B · 目标连杆</span>
+                        <select id="measurement-target" class="control-bar-select">
+                            <option value="" data-i18n="linkMeasurementEmpty">选择连杆</option>
+                        </select>
+                    </label>
+                    <div class="link-measurement-actions">
+                        <button type="submit" id="run-link-measurement" class="control-button" data-i18n="measureLinks" disabled>测量</button>
+                        <button type="reset" id="reset-link-measurement" class="control-button" data-i18n="resetLinkMeasurement" disabled>清除选择</button>
+                    </div>
+                    <div id="link-measurement-result" aria-live="polite" hidden>
+                        <p data-i18n="linkMeasurementFrame">Link B 相对 Link A 的位姿 · 固定轴 RPY</p>
+                        <dl>
+                            <div><dt>X (mm)</dt><dd data-pose-component="x"></dd></div>
+                            <div><dt>Y (mm)</dt><dd data-pose-component="y"></dd></div>
+                            <div><dt>Z (mm)</dt><dd data-pose-component="z"></dd></div>
+                            <div><dt>RX (°)</dt><dd data-pose-component="rx"></dd></div>
+                            <div><dt>RY (°)</dt><dd data-pose-component="ry"></dd></div>
+                            <div><dt>RZ (°)</dt><dd data-pose-component="rz"></dd></div>
+                        </dl>
+                    </div>
+                    <p id="link-measurement-error" role="status" data-i18n="linkMeasurementInvalid" hidden>连杆坐标系含缩放、镜像或无效变换，无法计算刚体位姿。</p>
+                </form>
+            </section>
 
             <div id="floating-files-panel" class="floating-panel">
                 <div class="floating-panel-header">

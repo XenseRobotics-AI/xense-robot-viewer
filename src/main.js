@@ -13,6 +13,7 @@ import { ModelGraphView } from './views/ModelGraphView.js';
 import { FileTreeView } from './views/FileTreeView.js';
 import { CodeEditorManager } from './controllers/CodeEditorManager.js';
 import { MeasurementController } from './controllers/MeasurementController.js';
+import { LinkMeasurement } from './ui/link-measurement.js';
 import { MujocoSimulationManager } from './renderer/MujocoSimulationManager.js';
 import { i18n } from './utils/i18n.js';
 import { PoseController } from './animation/runtime/PoseController.js';
@@ -21,6 +22,7 @@ import { MobileLayout } from './ui/MobileLayout.js';
 import { ViewGizmo } from './ui/ViewGizmo.js';
 import './ui/mobile-layout.css';
 import './ui/view-gizmo.css';
+import './ui/link-measurement.css';
 import { PosePresetController } from './controllers/PosePresetController.js';
 import { PosePresetsUI } from './ui/PosePresetsUI.js';
 import { ModelInspectorUI } from './ui/ModelInspectorUI.js';
@@ -212,6 +214,7 @@ class App {
                     if (this.mujocoSimulationManager?.hasScene()) {
                         this.mujocoSimulationManager.clearScene();
                         if (this.currentModel?.threeObject) this.currentModel.threeObject.visible = true;
+                        this.linkMeasurement?.setSimulationRunning(false);
                         const button = document.getElementById('mujoco-simulate-btn-bar');
                         button?.classList.remove('active');
                         const label = button?.querySelector('span');
@@ -228,6 +231,7 @@ class App {
                 if (this.measurementController) {
                     this.measurementController.updateMeasurement();
                 }
+                this.linkMeasurement?.update();
             };
 
             // Setup canvas click handler
@@ -294,10 +298,13 @@ class App {
 
             // Initialize measurement controller
             this.measurementController = new MeasurementController(this.sceneManager);
+            this.linkMeasurement = new LinkMeasurement(this.sceneManager, this.panelManager, this.measurementController);
+            this.sceneManager.isLinkMeasurementActive = () => this.linkMeasurement.active;
 
             // Associate measurement controller with model graph view
             if (this.modelGraphView) {
                 this.modelGraphView.setMeasurementController(this.measurementController);
+                this.modelGraphView.linkMeasurement = this.linkMeasurement;
             }
 
             // Initialize MuJoCo simulation manager
@@ -402,6 +409,7 @@ class App {
         }
 
         this.currentModel = model;
+        this.linkMeasurement?.setModel(isMesh || isCad ? null : model);
         this.animationWorkspace?.setModel(isMesh || isCad ? null : model, file.name);
 
         // Force render current state first (important!)
@@ -544,6 +552,7 @@ class App {
                 this.codeEditorManager.clearEditor();
             }
         }
+        this.uiController.refreshUsdDisplayControls(model);
 
         // Update file tree: expand folders and scroll to file position
         // Note: don't update file tree on reload (avoid showing temp files)
@@ -631,6 +640,11 @@ class App {
                 raycaster.setFromCamera(mouse, this.sceneManager.camera);
                 if (this.currentModel?.cad) {
                     this.cadControls.handleViewportClick(raycaster, event.ctrlKey || event.metaKey);
+                    mouseDownPos = null;
+                    return;
+                }
+                if (this.linkMeasurement?.active && !event.ctrlKey) {
+                    this.linkMeasurement.pick(this.sceneManager.axesManager.pickLinkAxis(raycaster.ray, rect.height));
                     mouseDownPos = null;
                     return;
                 }
@@ -844,6 +858,8 @@ class App {
         this.animationWorkspace?.refreshLanguage();
         this.posePresetsUI?.refresh();
         this.modelInspector?.refreshLanguage();
+        this.linkMeasurement?.refreshAvailability();
+        this.uiController?.refreshUsdDisplayControls(this.currentModel);
         this.cadControls?.refreshLanguage();
         this.workspaceController?.render();
 
@@ -957,6 +973,7 @@ class App {
 
                 // Start simulation immediately
                 this.mujocoSimulationManager.startSimulation();
+                this.linkMeasurement?.setSimulationRunning(true);
                 return true;
             } catch (error) {
                 console.error('MuJoCo scene loading failed:', error);
@@ -973,6 +990,7 @@ class App {
             if (this.currentModel && this.currentModel.threeObject) {
                 this.currentModel.threeObject.visible = !isSimulating;
             }
+            this.linkMeasurement?.setSimulationRunning(isSimulating);
 
             return isSimulating;
         }

@@ -1,4 +1,5 @@
 import { Matrix3, Matrix4, Euler, Vector3 } from 'three';
+import { isRigidTransform } from '../utils/rigid-transform.js';
 
 const tensorKeys = ['ixx', 'iyy', 'izz', 'ixy', 'ixz', 'iyz'];
 const vector = (value) => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
@@ -21,12 +22,7 @@ export function inspectLinkPhysics(link, rootInverse = new Matrix4()) {
     let rootInertia = null;
     if (link.threeObject && origin) {
         const transform = rootInverse.clone().multiply(link.threeObject.matrixWorld);
-        const e = transform.elements;
-        const columns = [new Vector3(e[0], e[1], e[2]), new Vector3(e[4], e[5], e[6]), new Vector3(e[8], e[9], e[10])];
-        const rigid = e.every(Number.isFinite) && columns.every(v => Math.abs(v.length() - 1) < 1e-6)
-            && Math.abs(columns[0].dot(columns[1])) < 1e-6 && Math.abs(columns[0].dot(columns[2])) < 1e-6
-            && Math.abs(columns[1].dot(columns[2])) < 1e-6 && Math.abs(transform.determinant() - 1) < 1e-6;
-        if (rigid) {
+        if (isRigidTransform(transform)) {
             rootCOM = new Vector3(...origin).applyMatrix4(transform).toArray();
             if (inertia) {
                 // URDF fixed-axis RPY: Rz(yaw) Ry(pitch) Rx(roll).

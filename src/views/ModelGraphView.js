@@ -315,8 +315,10 @@ export class ModelGraphView {
             .enter()
             .append('g')
             .attr('class', 'graph-node')
+            .attr('data-link-name', d => d.data.data?.name ?? null)
             .attr('transform', d => `translate(${d.x + 50}, ${d.y + 50})`)
             .style('cursor', 'pointer');
+        this.linkMeasurement?.refreshGraphSelection();
 
         const textElements = node.append('text')
             .attr('dy', 6)
@@ -361,6 +363,10 @@ export class ModelGraphView {
 
         node.on('click', (event, d) => {
             event.stopPropagation();
+            if (this.linkMeasurement?.active) {
+                this.linkMeasurement.pick(d.data.data?.name);
+                return;
+            }
 
             // Check if Ctrl key is pressed (measurement mode)
             if (event.ctrlKey || event.metaKey) {

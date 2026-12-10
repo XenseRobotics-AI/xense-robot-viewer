@@ -2,11 +2,40 @@
  * UI Controller - Manages all UI panels and button interactions
  */
 import * as THREE from 'three';
+import { InertialVisualization } from '../renderer/InertialVisualization.js';
 
 export class UIController {
     constructor(sceneManager) {
         this.sceneManager = sceneManager;
         this.angleUnit = 'rad';
+    }
+
+    refreshUsdDisplayControls(model) {
+        const { visualizationManager, inertialVisualization, axesManager, collisionComparison } = this.sceneManager;
+        const usd = model?.usd;
+        const overlays = usd ? [...model.links.values()].map(InertialVisualization.usdOverlays) : [];
+        const availability = [
+            { id: 'show-collision', visible: collisionComparison || visualizationManager.showCollision,
+                available: visualizationManager.colliders.length > 0,
+                title: 'collisionComparisonHint', unavailable: usd?.info.physics.colliders.length
+                    ? 'usdCollisionUnavailable' : 'usdNoCollision' },
+            { id: 'show-com', visible: inertialVisualization.showCOM,
+                available: overlays.some(item => item.com), unavailable: 'usdNoCOM' },
+            { id: 'show-inertia', visible: inertialVisualization.showInertia,
+                available: overlays.some(item => item.inertia), unavailable: 'usdNoInertia' },
+            { id: 'toggle-axes-btn', visible: axesManager.showAxesEnabled,
+                available: axesManager.linkAxesHelpers.size > 0, unavailable: 'usdNoAxes' }
+        ];
+        for (const { id, visible, available, title, unavailable } of availability) {
+            const button = document.getElementById(id);
+            const disabled = !!usd && !available;
+            const checked = !disabled && visible;
+            button.disabled = disabled;
+            button.classList.toggle('active', checked);
+            button.dataset.checked = String(checked);
+            button.setAttribute('aria-pressed', String(checked));
+            button.title = disabled || title ? window.i18n.t(disabled ? unavailable : title) : '';
+        }
     }
 
     /**

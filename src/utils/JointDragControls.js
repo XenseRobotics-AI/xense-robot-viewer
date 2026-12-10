@@ -106,6 +106,7 @@ export class JointDragControls {
         this.manipulating = null;
         this.renderer = null;
         this.isObjectSelectable = () => true;
+        this.canStart = () => true;
     }
 
     update() {
@@ -417,7 +418,7 @@ export class PointerJointDragControls extends JointDragControls {
         };
 
         this._mouseDown = e => {
-            if (e.button !== 0 || e.ctrlKey || !this.enabled) return;
+            if (e.button !== 0 || e.ctrlKey || !this.enabled || !this.canStart()) return;
             updateMouse(e);
             raycaster.setFromCamera(mouse, this.camera);
 

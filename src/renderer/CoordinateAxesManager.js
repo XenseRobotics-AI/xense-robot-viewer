@@ -10,6 +10,7 @@ export class CoordinateAxesManager {
         this.linkAxesHelpers = new Map();
         this.jointAxesHelpers = new Map();
         this.showAxesEnabled = false;
+        this.pickingLinkAxes = false;
         this.showJointAxesEnabled = false;
     }
 
@@ -181,7 +182,9 @@ export class CoordinateAxesManager {
 
         // Dynamically adjust axis length based on link size
         // Axis length = 25% of link size, minimum 3cm, maximum 50cm
-        const axesSize = Math.max(0.03, Math.min(linkSize * 0.25, 0.5));
+        const usd = !!this.sceneManager.currentModel?.usd;
+        const minSize = usd ? Math.max(0.03, Math.min(modelSize * 0.3, 0.075)) : 0.03;
+        const axesSize = Math.max(minSize, Math.min(linkSize * 0.25, 0.5));
         const axesGroup = new THREE.Group();
         axesGroup.name = `${linkName}_axes`;
         axesGroup.userData.excludeFromBounds = true;
@@ -191,39 +194,27 @@ export class CoordinateAxesManager {
         // Create three axes, thickness proportional to length
         const axisRadius = Math.max(0.001, axesSize * 0.015); // 1.5% of length, minimum 1mm
         const axisGeometry = new THREE.CylinderGeometry(axisRadius, axisRadius, axesSize, 8);
+        const axisMaterial = color => usd
+            ? new THREE.MeshBasicMaterial({ color, toneMapped: false })
+            : new THREE.MeshPhongMaterial({ color, shininess: 30, depthTest: true });
 
-        // X axis (red) - using lit material
-        const xAxisMaterial = new THREE.MeshPhongMaterial({
-            color: 0xff0000,
-            shininess: 30,
-            depthTest: true
-        });
-        const xAxis = new THREE.Mesh(axisGeometry, xAxisMaterial);
+        // X axis (red)
+        const xAxis = new THREE.Mesh(axisGeometry, axisMaterial(0xff0000));
         xAxis.position.x = axesSize / 2;
         xAxis.rotation.z = -Math.PI / 2;
         xAxis.castShadow = false;
         xAxis.receiveShadow = false;
         axesGroup.add(xAxis);
 
-        // Y axis (green) - using lit material
-        const yAxisMaterial = new THREE.MeshPhongMaterial({
-            color: 0x00ff00,
-            shininess: 30,
-            depthTest: true
-        });
-        const yAxis = new THREE.Mesh(axisGeometry, yAxisMaterial);
+        // Y axis (green)
+        const yAxis = new THREE.Mesh(axisGeometry, axisMaterial(0x00ff00));
         yAxis.position.y = axesSize / 2;
         yAxis.castShadow = false;
         yAxis.receiveShadow = false;
         axesGroup.add(yAxis);
 
-        // Z axis (blue) - using lit material
-        const zAxisMaterial = new THREE.MeshPhongMaterial({
-            color: 0x0000ff,
-            shininess: 30,
-            depthTest: true
-        });
-        const zAxis = new THREE.Mesh(axisGeometry, zAxisMaterial);
+        // Z axis (blue)
+        const zAxis = new THREE.Mesh(axisGeometry, axisMaterial(0x0000ff));
         zAxis.position.z = axesSize / 2;
         zAxis.rotation.x = Math.PI / 2;
         zAxis.castShadow = false;
@@ -239,7 +230,7 @@ export class CoordinateAxesManager {
         this.linkAxesHelpers.set(linkName, axesGroup);
 
         // Decide whether to show based on current setting
-        axesGroup.visible = this.showAxesEnabled;
+        this.updateLinkAxes(axesGroup);
 
         return axesGroup;
     }
@@ -402,22 +393,78 @@ export class CoordinateAxesManager {
      */
     showAllAxes() {
         this.showAxesEnabled = true;
-
-        // Show all link axes
-        this.linkAxesHelpers.forEach((axes) => {
-            axes.visible = true;
-        });    }
+        this.linkAxesHelpers.forEach(axes => this.updateLinkAxes(axes));
+    }
 
     /**
      * Hide all link axes
      */
     hideAllAxes() {
         this.showAxesEnabled = false;
+        this.linkAxesHelpers.forEach(axes => this.updateLinkAxes(axes));
+    }
 
-        // Hide all link axes
-        this.linkAxesHelpers.forEach((axes) => {
-            axes.visible = false;
-        });    }
+    setLinkAxesPicking(enabled) {
+        this.pickingLinkAxes = enabled;
+        this.linkAxesHelpers.forEach(axes => this.updateLinkAxes(axes));
+        this.sceneManager.redraw();
+    }
+
+    updateLinkAxes(axes) {
+        const picking = this.pickingLinkAxes;
+        const usd = !!this.sceneManager.currentModel?.usd;
+        const overlay = picking || usd;
+        axes.visible = this.showAxesEnabled || picking;
+        for (const axis of axes.children) {
+            axis.scale.x = axis.scale.z = picking ? 1.75 : usd ? 1.5 : 1;
+            if (axis.material.transparent === overlay) continue;
+            // Keep the selectable axes in front of both solid and translucent bodies.
+            axis.material.transparent = overlay;
+            axis.material.depthTest = !overlay;
+            axis.material.depthWrite = !overlay;
+            axis.material.needsUpdate = true;
+            axis.renderOrder = overlay ? 990 : 0;
+        }
+    }
+
+    pickLinkAxis(ray, viewportHeight) {
+        const camera = this.sceneManager.camera;
+        const radians = THREE.MathUtils.degToRad(camera.getEffectiveFOV());
+        const pickAngle = 5 * 2 * Math.tan(radians / 2) / viewportHeight;
+        const isolated = this.sceneManager.isolationManager.link;
+        const start = new THREE.Vector3();
+        const end = new THREE.Vector3();
+        const rayPoint = new THREE.Vector3();
+        let picked;
+        let closestOffset = Infinity;
+        let closestDepth = Infinity;
+        for (const [name, axes] of this.linkAxesHelpers) {
+            if (isolated && name !== isolated.name) continue;
+            let object = axes;
+            while (object?.visible) object = object.parent;
+            if (object) continue;
+
+            axes.updateWorldMatrix(true, true);
+            for (const axis of axes.children) {
+                if (!axis.visible || !axis.layers.test(camera.layers)) continue;
+                const { height, radiusTop } = axis.geometry.parameters;
+                start.set(0, -height / 2, 0).applyMatrix4(axis.matrixWorld);
+                end.set(0, height / 2, 0).applyMatrix4(axis.matrixWorld);
+                const offsetSq = ray.distanceSqToSegment(start, end, rayPoint);
+                const depth = ray.origin.distanceTo(rayPoint);
+                if (depth <= camera.near || depth > camera.far) continue;
+
+                const radius = Math.max(pickAngle * depth, radiusTop * axis.matrixWorld.getMaxScaleOnAxis());
+                const offset = offsetSq / (depth * depth);
+                if (offsetSq > radius * radius || offset > closestOffset ||
+                    (offset === closestOffset && depth >= closestDepth)) continue;
+                picked = name;
+                closestOffset = offset;
+                closestDepth = depth;
+            }
+        }
+        return picked;
+    }
 
     /**
      * Show all joint axes

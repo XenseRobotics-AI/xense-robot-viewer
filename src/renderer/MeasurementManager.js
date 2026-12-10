@@ -7,6 +7,34 @@ export class MeasurementManager {
     constructor(sceneManager) {
         this.sceneManager = sceneManager;
         this.measurementHelper = null;
+        this.linkMarkers = [];
+    }
+
+    setLinkMarkers(reference, target) {
+        if (!reference && !target && !this.linkMarkers.length) return;
+        for (const marker of this.linkMarkers) {
+            marker.removeFromParent();
+            marker.material.map.dispose();
+            marker.material.dispose();
+        }
+        this.linkMarkers = [];
+
+        const frames = [
+            { link: reference, label: 'A', color: '#69bbff', centerX: 0.67 },
+            { link: target, label: 'B', color: '#ffcf70', centerX: 0.33 }
+        ];
+        for (const { link, label, color, centerX } of frames) {
+            if (!link) continue;
+            const marker = this.createLabel(label, new THREE.Vector3(), color);
+            marker.name = 'linkMeasurementMarker';
+            marker.center.set(centerX, 0.2);
+            marker.material.sizeAttenuation = false;
+            marker.scale.set(0.10, 0.025, 1);
+            marker.raycast = () => {};
+            link.add(marker);
+            this.linkMarkers.push(marker);
+        }
+        this.sceneManager.redraw();
     }
 
     /**
@@ -237,6 +265,7 @@ export class MeasurementManager {
      */
     clear() {
         this.clearMeasurement();
+        this.setLinkMarkers(null, null);
     }
 }
 

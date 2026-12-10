@@ -793,6 +793,7 @@ export class SceneManager {
         };
 
         this.dragControls.isObjectSelectable = object => this.isolationManager.isSelectable(object);
+        this.dragControls.canStart = () => !this.isLinkMeasurementActive?.();
 
         // Hover highlight callback (handle immediately, like urdf-loaders)
         this.dragControls.onHover = (link) => {
@@ -1063,6 +1064,8 @@ export class SceneManager {
      * Note: Only affects robot models with joints, not single meshes
      */
     updateVisualTransparency() {
+        // USD overlays are drawn in front while preserving the authored materials.
+        if (this.currentModel?.usd) return;
         // Check if single mesh model (no joints)
         const isSingleMesh = !this.currentModel || !this.currentModel.joints || this.currentModel.joints.size === 0;
 

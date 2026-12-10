@@ -157,6 +157,11 @@ export class VisualizationManager {
                         polygonOffsetFactor: -1,
                         polygonOffsetUnits: -1,
                     });
+                    if (model.usd) {
+                        child.material.depthTest = false;
+                        child.material.depthWrite = false;
+                        child.renderOrder = 20;
+                    }
 
                     child.castShadow = false;
                     child.receiveShadow = false;

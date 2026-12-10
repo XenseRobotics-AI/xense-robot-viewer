@@ -1,0 +1,128 @@
+#link-measurement-panel {
+    bottom: max(24px, env(safe-area-inset-bottom));
+    left: max(12px, calc(50% - 165px));
+    width: 330px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 88px);
+    min-width: 0;
+    z-index: 95;
+}
+
+#link-measurement-panel[hidden],
+#link-measurement-panel [hidden] {
+    display: none;
+}
+
+#canvas.picking-measurement-links {
+    cursor: crosshair;
+}
+
+#link-measurement-form {
+    display: grid;
+    gap: 12px;
+    overflow: auto;
+    padding: 14px 16px;
+    color: var(--text-primary);
+    font-size: 12px;
+}
+
+#link-measurement-form p {
+    margin: 0;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+#link-measurement-form label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding-inline-start: 8px;
+    border-inline-start: 2px solid var(--frame-color);
+}
+
+#link-measurement-form select {
+    width: 100%;
+    min-width: 0;
+    padding-inline-end: 8px;
+    border: 1px solid var(--glass-border);
+    background-image: none;
+    appearance: auto;
+    color-scheme: dark;
+}
+
+[data-theme="light"] #link-measurement-form select {
+    color-scheme: light;
+}
+
+#link-measurement-form :is(select, button):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.measurement-reference, .graph-node[data-measurement-frame="A"] {
+    --frame-color: #69bbff;
+}
+
+.measurement-target, .graph-node[data-measurement-frame="B"] {
+    --frame-color: #ffcf70;
+}
+
+[data-theme="light"] :is(.measurement-reference, .graph-node[data-measurement-frame="A"]) {
+    --frame-color: #146bac;
+}
+
+[data-theme="light"] :is(.measurement-target, .graph-node[data-measurement-frame="B"]) {
+    --frame-color: #986214;
+}
+
+.graph-node[data-measurement-frame] .node-border {
+    stroke: var(--frame-color) !important;
+    stroke-width: 3px !important;
+}
+
+.link-measurement-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.link-measurement-actions button:not(:disabled) {
+    cursor: pointer;
+}
+
+.link-measurement-actions button:disabled {
+    opacity: .45;
+}
+
+#link-measurement-result dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin: 8px 0 0;
+}
+
+#link-measurement-result dt {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+#link-measurement-result dd {
+    margin: 3px 0 0;
+    font: 600 14px ui-monospace, monospace;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+#link-measurement-form #link-measurement-error {
+    color: var(--text-primary);
+}
+
+@media (max-width: 1023px) {
+    #link-measurement-panel {
+        max-height: calc(100dvh - var(--mobile-toolbar-bottom) - 88px);
+    }
+
+    #link-measurement-form select,
+    .link-measurement-actions button {
+        min-height: 40px;
+    }
+}

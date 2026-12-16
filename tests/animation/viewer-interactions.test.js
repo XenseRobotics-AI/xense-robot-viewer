@@ -180,6 +180,74 @@ test('isolated joint helper belongs to its child link', () => {
     axis.traverse(object => { if (object.isMesh) assert.equal(object.layers.mask, 0); });
 });
 
+test('physics inspection highlights only the selected frame even for coincident links and hover', () => {
+    const { manager, model, links } = fixture();
+    const [, arm, tool] = links;
+    tool.threeObject.parent.position.set(0, 0, 0);
+    tool.mesh.removeFromParent();
+    const axes = manager.axesManager;
+    const armAxes = axes.createLinkAxes(arm, arm.name);
+    const toolAxes = axes.createLinkAxes(tool, tool.name);
+    const materials = toolAxes.children.map(axis => axis.material);
+    const originalColors = materials.map(material => material.color.getHex());
+
+    axes.setInspectedLink(tool.name);
+    assert.equal(axes.showAxesEnabled, false);
+    assert.equal(armAxes.visible, false);
+    assert.equal(toolAxes.visible, true);
+    manager.highlightManager.highlightLink(tool, model);
+    assert.equal(new Set(toolAxes.children.map(axis => axis.material.color.getHex())).size, 3);
+    axes.showAllAxes();
+    assert.equal(armAxes.visible, true);
+    for (const [index, axis] of toolAxes.children.entries()) {
+        const other = armAxes.children[index];
+        assert.equal(axis.material, materials[index]);
+        assert.equal(axis.material.depthTest, false);
+        assert.equal(axis.material.depthWrite, false);
+        assert.equal(axis.material.opacity, 1);
+        assert.ok(other.material.opacity < 0.3);
+        assert.ok(axis.renderOrder > other.renderOrder);
+        assert.ok(axis.scale.x > other.scale.x);
+        assert.equal(axis.scale.y, 1);
+    }
+    axes.setInspectedLink(arm.name);
+    manager.highlightManager.clearHighlight();
+    assert.ok(materials.every(material => material.opacity < 0.3));
+    assert.equal(armAxes.children[0].material.opacity, 1);
+    axes.setInspectedLink(null);
+    assert.equal(toolAxes.visible, true);
+    assert.deepEqual(materials.map(material => material.color.getHex()), originalColors);
+    assert.ok(materials.every(material => material.opacity === 1 && !material.transparent &&
+        material.depthWrite && material.depthTest && material.emissive.getHex() === 0));
+});
+
+test('measurement temporarily restores all USD frames and inspection respects the latest axes toggle', () => {
+    const { manager, model, links } = fixture();
+    model.usd = {};
+    const axes = manager.axesManager;
+    const [base, arm] = links.map(link => axes.createLinkAxes(link, link.name));
+    axes.showAllAxes();
+    const normalOrder = base.children[0].renderOrder;
+    axes.setInspectedLink('arm');
+    assert.ok(arm.children[0].renderOrder > normalOrder);
+    assert.ok(base.children[0].material.opacity < 1);
+    axes.setLinkAxesPicking(true);
+    axes.hideAllAxes();
+    assert.ok(base.visible && arm.visible);
+    assert.equal(base.children[0].material.opacity, 1);
+    assert.equal(base.children[0].scale.x, arm.children[0].scale.x);
+    assert.ok(arm.children[0].renderOrder > base.children[0].renderOrder);
+    axes.setLinkAxesPicking(false);
+    assert.ok(!base.visible && arm.visible);
+    axes.setInspectedLink('');
+    assert.equal(arm.visible, false);
+    assert.equal(arm.children[0].renderOrder, normalOrder);
+    assert.equal(arm.children[0].material.depthTest, false);
+    axes.setInspectedLink('arm');
+    axes.clearAllLinkAxes();
+    assert.equal(axes.createLinkAxes(links[1], 'arm').visible, false);
+});
+
 test('helper scaling defaults to half size, scales thickness, and preserves anchors and robot geometry', () => {
     const { manager, model, links } = fixture();
     const arm = links[1];

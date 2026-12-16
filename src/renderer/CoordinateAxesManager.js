@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { scaleDisplayHelper } from '../utils/HelperDisplayScale.js';
 
+const axisColors = [0xff0000, 0x00ff00, 0x0000ff];
+const highlightColors = [0xff4646, 0x3af578, 0x438bff];
+
 /**
  * CoordinateAxesManager - Handles link coordinate axes and joint axes visualization
  */
@@ -11,6 +14,7 @@ export class CoordinateAxesManager {
         this.jointAxesHelpers = new Map();
         this.showAxesEnabled = false;
         this.pickingLinkAxes = false;
+        this.inspectedLink = null;
         this.showJointAxesEnabled = false;
     }
 
@@ -19,15 +23,18 @@ export class CoordinateAxesManager {
      * @param {number} axesSize - Length of axes
      * @returns {THREE.Group} Axes group
      */
-    static createAxesGeometry(axesSize) {
+    static createAxesGeometry(axesSize, usd = false) {
         const axesGroup = new THREE.Group();
+        axesGroup.userData.type = 'axes';
+        axesGroup.userData.isVisualization = true;
         const axisRadius = Math.max(0.001, axesSize * 0.015);
         const axisGeometry = new THREE.CylinderGeometry(axisRadius, axisRadius, axesSize, 8);
+        const axisMaterial = color => usd
+            ? new THREE.MeshBasicMaterial({ color, toneMapped: false })
+            : new THREE.MeshPhongMaterial({ color, shininess: 30 });
 
         // X axis (red)
-        const xAxis = new THREE.Mesh(axisGeometry, new THREE.MeshPhongMaterial({
-            color: 0xff0000, shininess: 30, depthTest: true
-        }));
+        const xAxis = new THREE.Mesh(axisGeometry, axisMaterial(axisColors[0]));
         xAxis.position.x = axesSize / 2;
         xAxis.rotation.z = -Math.PI / 2;
         xAxis.castShadow = false;
@@ -35,18 +42,14 @@ export class CoordinateAxesManager {
         axesGroup.add(xAxis);
 
         // Y axis (green)
-        const yAxis = new THREE.Mesh(axisGeometry, new THREE.MeshPhongMaterial({
-            color: 0x00ff00, shininess: 30, depthTest: true
-        }));
+        const yAxis = new THREE.Mesh(axisGeometry, axisMaterial(axisColors[1]));
         yAxis.position.y = axesSize / 2;
         yAxis.castShadow = false;
         yAxis.receiveShadow = false;
         axesGroup.add(yAxis);
 
         // Z axis (blue)
-        const zAxis = new THREE.Mesh(axisGeometry, new THREE.MeshPhongMaterial({
-            color: 0x0000ff, shininess: 30, depthTest: true
-        }));
+        const zAxis = new THREE.Mesh(axisGeometry, axisMaterial(axisColors[2]));
         zAxis.position.z = axesSize / 2;
         zAxis.rotation.x = Math.PI / 2;
         zAxis.castShadow = false;
@@ -185,41 +188,10 @@ export class CoordinateAxesManager {
         const usd = !!this.sceneManager.currentModel?.usd;
         const minSize = usd ? Math.max(0.03, Math.min(modelSize * 0.3, 0.075)) : 0.03;
         const axesSize = Math.max(minSize, Math.min(linkSize * 0.25, 0.5));
-        const axesGroup = new THREE.Group();
+        const axesGroup = CoordinateAxesManager.createAxesGeometry(axesSize, usd);
         axesGroup.name = `${linkName}_axes`;
         axesGroup.userData.excludeFromBounds = true;
-        axesGroup.userData.isVisualization = true; // Not robot geometry (see VisualizationManager)
         scaleDisplayHelper(axesGroup, this.sceneManager.helperDisplayScale);
-
-        // Create three axes, thickness proportional to length
-        const axisRadius = Math.max(0.001, axesSize * 0.015); // 1.5% of length, minimum 1mm
-        const axisGeometry = new THREE.CylinderGeometry(axisRadius, axisRadius, axesSize, 8);
-        const axisMaterial = color => usd
-            ? new THREE.MeshBasicMaterial({ color, toneMapped: false })
-            : new THREE.MeshPhongMaterial({ color, shininess: 30, depthTest: true });
-
-        // X axis (red)
-        const xAxis = new THREE.Mesh(axisGeometry, axisMaterial(0xff0000));
-        xAxis.position.x = axesSize / 2;
-        xAxis.rotation.z = -Math.PI / 2;
-        xAxis.castShadow = false;
-        xAxis.receiveShadow = false;
-        axesGroup.add(xAxis);
-
-        // Y axis (green)
-        const yAxis = new THREE.Mesh(axisGeometry, axisMaterial(0x00ff00));
-        yAxis.position.y = axesSize / 2;
-        yAxis.castShadow = false;
-        yAxis.receiveShadow = false;
-        axesGroup.add(yAxis);
-
-        // Z axis (blue)
-        const zAxis = new THREE.Mesh(axisGeometry, axisMaterial(0x0000ff));
-        zAxis.position.z = axesSize / 2;
-        zAxis.rotation.x = Math.PI / 2;
-        zAxis.castShadow = false;
-        zAxis.receiveShadow = false;
-        axesGroup.add(zAxis);
 
         // Add to link's threeObject
         if (link.threeObject) {
@@ -230,7 +202,7 @@ export class CoordinateAxesManager {
         this.linkAxesHelpers.set(linkName, axesGroup);
 
         // Decide whether to show based on current setting
-        this.updateLinkAxes(axesGroup);
+        this.updateLinkAxes(axesGroup, linkName);
 
         return axesGroup;
     }
@@ -393,7 +365,7 @@ export class CoordinateAxesManager {
      */
     showAllAxes() {
         this.showAxesEnabled = true;
-        this.linkAxesHelpers.forEach(axes => this.updateLinkAxes(axes));
+        this.refreshLinkAxes();
     }
 
     /**
@@ -401,29 +373,51 @@ export class CoordinateAxesManager {
      */
     hideAllAxes() {
         this.showAxesEnabled = false;
-        this.linkAxesHelpers.forEach(axes => this.updateLinkAxes(axes));
+        this.refreshLinkAxes();
     }
 
     setLinkAxesPicking(enabled) {
         this.pickingLinkAxes = enabled;
-        this.linkAxesHelpers.forEach(axes => this.updateLinkAxes(axes));
+        this.refreshLinkAxes();
+    }
+
+    setInspectedLink(name) {
+        const link = this.linkAxesHelpers.has(name) ? name : null;
+        if (link === this.inspectedLink) return;
+        this.inspectedLink = link;
+        this.refreshLinkAxes();
+    }
+
+    refreshLinkAxes() {
+        this.linkAxesHelpers.forEach((axes, name) => this.updateLinkAxes(axes, name));
         this.sceneManager.redraw();
     }
 
-    updateLinkAxes(axes) {
+    updateLinkAxes(axes, name) {
         const picking = this.pickingLinkAxes;
         const usd = !!this.sceneManager.currentModel?.usd;
-        const overlay = picking || usd;
-        axes.visible = this.showAxesEnabled || picking;
-        for (const axis of axes.children) {
-            axis.scale.x = axis.scale.z = picking ? 1.75 : usd ? 1.5 : 1;
-            if (axis.material.transparent === overlay) continue;
-            // Keep the selectable axes in front of both solid and translucent bodies.
-            axis.material.transparent = overlay;
-            axis.material.depthTest = !overlay;
-            axis.material.depthWrite = !overlay;
-            axis.material.needsUpdate = true;
-            axis.renderOrder = overlay ? 990 : 0;
+        const selected = name === this.inspectedLink;
+        // Measurement keeps every candidate visible at its normal picking width.
+        const dimmed = !picking && this.inspectedLink !== null && !selected;
+        const thickness = picking ? 1.75 : selected ? 2 : usd ? 1.5 : 1;
+        const overlay = picking || usd || selected;
+        const transparent = overlay || dimmed;
+        axes.visible = this.showAxesEnabled || picking || selected;
+        for (const [index, axis] of axes.children.entries()) {
+            const material = axis.material;
+            // Cylinders run along local Y. Preserve frame origins and axis lengths.
+            axis.scale.x = axis.scale.z = thickness;
+            material.color.setHex(selected ? highlightColors[index] : axisColors[index]);
+            material.emissive?.copy(material.color).multiplyScalar(selected ? 0.8 : 0);
+            material.opacity = dimmed ? 0.14 : 1;
+            material.depthTest = !overlay;
+            material.depthWrite = !transparent;
+            if (material.transparent !== transparent) {
+                material.transparent = transparent;
+                material.needsUpdate = true;
+            }
+            // Draw the inspected frame last even when several origins coincide.
+            axis.renderOrder = selected ? 991 : overlay ? 990 : 0;
         }
     }
 
@@ -575,6 +569,7 @@ export class CoordinateAxesManager {
             }
         });
         this.linkAxesHelpers.clear();
+        this.inspectedLink = null;
     }
 
     /**

@@ -81,6 +81,8 @@ export class HighlightManager {
     highlightLinkGeometry(linkObject, currentModel) {
         // Traverse current link and its fixed child links
         const traverseNonRecursive = (obj, isRoot = false) => {
+            // Link axes retain their XYZ colors and inspection overlay during hover.
+            if (obj.userData.type === 'axes') return;
             // A nested link or CAD part owns its own geometry.
             if (!isRoot && (obj.type === 'URDFLink' || obj.isURDFLink || obj.userData?.isCadPart)) {
                 return;
@@ -180,6 +182,7 @@ export class HighlightManager {
     unhighlightLinkGeometry(linkObject, currentModel) {
         // Traverse current link and its fixed child links
         const traverseNonRecursive = (obj, isRoot = false) => {
+            if (obj.userData.type === 'axes') return;
             // A nested link or CAD part owns its own geometry.
             if (!isRoot && (obj.type === 'URDFLink' || obj.isURDFLink || obj.userData?.isCadPart)) {
                 return;

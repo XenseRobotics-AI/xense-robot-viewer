@@ -278,6 +278,8 @@ export class SceneManager {
             if (model.threeObject) {
                 model.threeObject.updateMatrixWorld(true);
                 const bbox = this.getModelBoundingBox(model.threeObject);
+                // While visual meshes load, size empty link frames from available colliders.
+                if (bbox.isEmpty()) bbox.setFromObject(model.threeObject);
                 if (!bbox.isEmpty()) {
                     const size = bbox.getSize(new THREE.Vector3());
                     modelSize = Math.max(size.x, size.y, size.z);

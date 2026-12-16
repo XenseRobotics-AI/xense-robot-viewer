@@ -162,6 +162,7 @@ export class ModelInspectorUI {
         this.close.type = 'button';
         this.close.addEventListener('click', () => {
             this.panel.style.display = 'none';
+            this.sceneManager.axesManager.setInspectedLink(null);
             this.renderRevision++;
             this.clearIssueSelection();
             this.setHealthHighlights();
@@ -198,6 +199,7 @@ export class ModelInspectorUI {
     setModel(model, file, files, isMesh = false) {
         this.clearIssueSelection();
         this.setHealthHighlights();
+        this.sceneManager.axesManager.setInspectedLink(null);
         this.revision++;
         this.model = model;
         this.file = file;
@@ -325,6 +327,7 @@ export class ModelInspectorUI {
     async render() {
         const isolated = this.sceneManager.isolationManager?.link;
         if (isolated && this.model?.links?.has(isolated.name)) this.selected = isolated.name;
+        this.sceneManager.axesManager.setInspectedLink(this.visible && this.mode === 'physics' ? this.selected : null);
         const revision = this.revision, renderRevision = ++this.renderRevision;
         this.title.textContent = this.t(this.mode);
         this.panel.setAttribute('aria-label', this.t(this.mode));
